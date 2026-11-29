@@ -834,6 +834,9 @@ void exception_panic(u32 vector, u32 error, u32 eip)
         evt_hex32("why", why);      /* 0, or 0xNN01 where NN is the BIOS AH */
         evt_end();
 
+        print("log: why=0x");
+        put_hex(why);              /* 0xNN01 - NN is the BIOS AH code */
+        print("\r\n");
         if (saved) print("log: saved to the medium\r\n");
         else       print("log: NOT saved (no usable BIOS drive)\r\n");
     }
