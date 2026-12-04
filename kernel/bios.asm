@@ -44,6 +44,38 @@
 section .text
 
 ; ---------------------------------------------------------------------------
+global bios_disk_params
+; u32 bios_disk_params(u32 drive) - AH=08h. Returns geometry and moves NO data.
+; Success means the drive number and the DAP are right and only completion is
+; broken; a hang means the fault is upstream of the transfer.
+bios_disk_params:
+    push    ebp
+    mov     ebp, esp
+    pushad
+    pushfd
+    cli
+    mov     byte [LOW_OP], 3
+    mov     eax, [ebp + 8]
+    mov     [LOW_DRIVE], eax
+    mov     [LOW_ESP], esp
+    mov     dword [LOW_RET], .continue
+    jmp     bios_switch
+.continue:
+    ; popad restores EAX, so the return value must be computed AFTER it.
+    ; Computing it first meant every caller saw leftover garbage - which read as
+    ; a failure code that did not exist.
+    popfd
+    popad
+    movzx   eax, byte [LOW_STATUS]
+    test    eax, eax
+    jz      .done
+    movzx   ebx, byte [LOW_AH]
+    shl     ebx, 8
+    or      eax, ebx
+.done:
+    leave
+    ret
+
 global bios_disk_reset
 ; u32 bios_disk_reset(u32 drive) - if this returns, our call convention and the
 ; real-mode environment are sound and the problem is specific to the write; if it
@@ -61,9 +93,9 @@ bios_disk_reset:
     mov     dword [LOW_RET], .continue
     jmp     bios_switch
 .continue:
-    movzx   eax, byte [LOW_STATUS]
     popfd
     popad
+    movzx   eax, byte [LOW_STATUS]   ; after popad: it restores EAX
     leave
     ret
 
@@ -80,9 +112,9 @@ bios_test:
     mov     dword [LOW_RET], .continue  ; jump, do not call: a `ret` here would
     jmp     bios_switch                 ; pop the flags as if they were an address
 .continue:
-    movzx   eax, byte [LOW_STATUS]      ; same convention as the disk call
     popfd
     popad
+    movzx   eax, byte [LOW_STATUS]      ; after popad: it restores EAX
     leave
     ret
 
@@ -118,7 +150,8 @@ bios_disk_write:
     mov     dword [LOW_RET], .continue
     jmp     bios_switch
 .continue:
-
+    popfd
+    popad
     movzx   eax, byte [LOW_STATUS]
     test    eax, eax
     jz      .ok
@@ -126,8 +159,6 @@ bios_disk_write:
     shl     ebx, 8
     or      eax, ebx                    ; 0xNN01: 1 = failed, NN = BIOS AH
 .ok:
-    popfd
-    popad
     leave
     ret
 
@@ -238,7 +269,17 @@ real16:
     je      .write
     cmp     byte [LOW_OP], 2
     je      .reset
+    cmp     byte [LOW_OP], 3
+    je      .params
     jmp     .tele
+
+.params:
+    mov     dl, [LOW_DRIVE]
+    mov     ah, 0x08                ; get drive parameters: no data transfer
+    sti
+    int     0x13
+    cli
+    jmp     .after
 
 .reset:
     mov     dl, [LOW_DRIVE]

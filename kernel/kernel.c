@@ -27,6 +27,7 @@ extern u32  irq_table[16];
 extern u32  bios_disk_write(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern u32  bios_test(void);
 extern u32  bios_disk_reset(u32 drive);
+extern u32  bios_disk_params(u32 drive);
 extern void isr_irq0(void);
 extern void exception_panic(u32 vector, u32 error, u32 eip);
 extern void timer_tick(void);
@@ -1050,8 +1051,13 @@ void kmain(u32 boot_info_addr)
      * A reset touches no buffer and no sector - it only talks to the controller.
      * If this returns, the call convention and the real-mode environment are
      * sound, and the problem is specific to the write. */
-    print("bios reset: ");
-    print(bios_disk_reset(bi->drive) == 0 ? "returned\r\n" : "FAILED\r\n");
+    print("bios reset: 0x");
+    put_hex(bios_disk_reset(bi->drive));
+    print("\r\n");
+    print("bios params: 0x");
+    put_hex(bios_disk_params(bi->drive));   /* AH=08h: no transfer, so a hang here
+                                             * means the fault is not the transfer */
+    print("\r\n");
 
     idt_install();
     vga_step(6);
