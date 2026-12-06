@@ -44,6 +44,52 @@
 section .text
 
 ; ---------------------------------------------------------------------------
+global bios_disk_read
+; u32 bios_disk_read(u32 drive, u32 lba, u32 count, u32 buf_phys) - AH=42h.
+; The mirror of bios_disk_write. If read returns and write does not, the fault is
+; specific to writing; if both hang, it is the transfer completion.
+bios_disk_read:
+    push    ebp
+    mov     ebp, esp
+    pushad
+    pushfd
+    cli
+    mov     byte [LOW_OP], 4
+
+    mov     esi, [ebp + 8]
+    mov     ebx, [ebp + 12]
+    mov     ecx, [ebp + 16]
+    mov     edi, [ebp + 20]
+
+    mov     byte [LOW_DAP + 0], 16
+    mov     byte [LOW_DAP + 1], 0
+    mov     [LOW_DAP + 2], cx
+    mov     eax, edi
+    and     eax, 0x0F
+    mov     [LOW_DAP + 4], ax
+    mov     eax, edi
+    shr     eax, 4
+    mov     [LOW_DAP + 6], ax
+    mov     [LOW_DAP + 8], ebx
+    mov     dword [LOW_DAP + 12], 0
+
+    mov     [LOW_DRIVE], esi
+    mov     [LOW_ESP], esp
+    mov     dword [LOW_RET], .continue
+    jmp     bios_switch
+.continue:
+    popfd
+    popad
+    movzx   eax, byte [LOW_STATUS]
+    test    eax, eax
+    jz      .ok
+    movzx   ebx, byte [LOW_AH]
+    shl     ebx, 8
+    or      eax, ebx
+.ok:
+    leave
+    ret
+
 global bios_disk_params
 ; u32 bios_disk_params(u32 drive) - AH=08h. Returns geometry and moves NO data.
 ; Success means the drive number and the DAP are right and only completion is
@@ -271,7 +317,19 @@ real16:
     je      .reset
     cmp     byte [LOW_OP], 3
     je      .params
+    cmp     byte [LOW_OP], 4
+    je      .read
     jmp     .tele
+
+.read:
+    mov     dl, [LOW_DRIVE]
+    mov     si, LOW_DAP
+    mov     cx, [LOW_DAP + 2]
+    mov     ax, 0x4200              ; extended READ: same DAP, opposite direction
+    sti
+    int     0x13
+    cli
+    jmp     .after
 
 .params:
     mov     dl, [LOW_DRIVE]

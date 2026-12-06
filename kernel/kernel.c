@@ -28,6 +28,7 @@ extern u32  bios_disk_write(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern u32  bios_test(void);
 extern u32  bios_disk_reset(u32 drive);
 extern u32  bios_disk_params(u32 drive);
+extern u32  bios_disk_read(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern void isr_irq0(void);
 extern void exception_panic(u32 vector, u32 error, u32 eip);
 extern void timer_tick(void);
@@ -1058,6 +1059,13 @@ void kmain(u32 boot_info_addr)
     put_hex(bios_disk_params(bi->drive));   /* AH=08h: no transfer, so a hang here
                                              * means the fault is not the transfer */
     print("\r\n");
+    /* M24 probe: extended READ of one sector - same DAP, opposite direction.
+     * Returns -> the fault is in writing; hangs -> it is completion itself. */
+    if (bi->drive >= 0x80) {
+        print("bios read: 0x");
+        put_hex(bios_disk_read(bi->drive, 2080, 1, (u32)log_sector));
+        print("\r\n");
+    }
 
     idt_install();
     vga_step(6);
