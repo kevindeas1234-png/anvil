@@ -352,9 +352,9 @@ real16:
     mov     si, LOW_DAP
     mov     cx, [LOW_DAP + 2]
     mov     ax, 0x4300                  ; extended write, no verify
-    sti
+    ; No sti: if the write waits for IRQ14, enabling interrupts lets it wait
+    ; forever when the handler is not where the BIOS expects. Polling cannot.
     int     0x13
-    cli
     jmp     .after
 
 .tele:
