@@ -67,6 +67,14 @@ A grant table the kernel owns: capability plus bound, checked per request, refus
 event.
 **Spec:** `INTERFACE.md` (the contract), `CAPABILITY.md` (the measurement).
 
+### [ ] M31 - read-only FAT32, so ANVIL reads its own stick
+Parse the BPB, walk the FAT, follow a directory entry, copy clusters. Enough to load `PLUGIN.BIN` and a
+driver bundle from the volume the machine was booted from. No write path, no allocation.
+**Pass:** a file placed on the stick is read by ANVIL, its SHA-256 matches the manifest, and the plugin it
+contains runs. A missing or corrupt file fails loudly rather than jumping into garbage.
+**Why before M30:** BIOS reads already work (`AH=42h` returns 0), so FAT32 read needs no new driver, and it
+delivers the plugin-on-the-stick objective sooner than AHCI does.
+
 ### [ ] M30 - AHCI, polled
 Native SATA read/write with no interrupts. Retires the BIOS write path and gives ANVIL real storage.
 **Pass:** write a record to a SATA disk, read it back, hashes match; `store_selftest` runs on metal.

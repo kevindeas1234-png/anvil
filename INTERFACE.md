@@ -58,26 +58,34 @@ otherwise is the overclaim this project exists to avoid.
 
 ## How it is delivered — now, and later, without changing the contract
 
-**Now (no filesystem, no loader):** the plugin is a linked module with one exported entry,
+**Until M31:** the plugin is a linked module with one exported entry,
 
 ```
 void plugin_main(const kernel_services *svc);
 ```
 
 `kernel_services` contains only the granted capability handles. The kernel calls it once, after drivers
-have probed, and the human sees whatever the plugin draws or prints. Headless default: with no plugin
-granted `console.write`, the kernel prints to serial and VGA and never asks for input.
+have probed. Headless default: with no plugin granted `console.write`, the kernel prints to serial and VGA
+and never asks for input. This is the fallback, not the destination.
 
-**Later:** the same `plugin_main` symbol, loaded from storage once M30 gives us a block device and a
-format to put it in. The entry point, the services struct and the grant table stay identical, so a plugin
-written today is the plugin that loads tomorrow.
+**From M31 (the destination):** the plugin is a **file on the stick** — `PLUGIN.BIN` on the FAT32 volume —
+read by a **read-only FAT32 driver** and jumped into. No linker, no filesystem write, no allocation: read
+the file's clusters into memory, verify its hash against the manifest, and call the same `plugin_main`.
+
+Read-only on purpose. FAT **writes** (allocation, directory rewrites, torn updates) are where filesystems
+damage themselves, and they buy nothing yet: the log already goes to a **raw** area at LBA 32768. Reading
+files is easy; writing them is a different milestone with a different risk profile.
+
+The entry point, the services struct and the grant table stay identical across all three stages, so a
+plugin written today is the plugin that loads tomorrow.
 
 ## Where it sits on the stick
 
 ```
 LBA 0            boot sector
-LBA 2048         kernel, drivers, and the linked plugin — one image
-LBA 32768        the log area (M24)
+LBA 2048         kernel and drivers
+LBA 32768        the log area (M24, raw sectors)
+FAT32 volume     PLUGIN.BIN, driver bundles, configuration — read-only from ANVIL
 ```
 
 One image on purpose: there is no filesystem to put a second one in, and the contract is what has to
