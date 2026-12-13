@@ -1,0 +1,105 @@
+# The interface contract — AI base, human plugin, gated access
+
+**Status:** specification. Nothing implemented.
+**Depends on:** M20 (records), M21 (capability table). Feeds M27 (display), M28 (input), M30 (storage).
+
+## The objective, in one paragraph
+
+ANVIL's base is an agent controlling bare components: drivers, memory, storage, no human policy compiled
+in. A **human interface is a plugin** — something the kernel serves, not part of it — so the base can boot
+headless and still be *usable* when a person attaches one. Access to that plugin is **capability-gated**,
+not trusted by default. All of it travels on the USB stick: one image, drivers probing at boot, the plugin
+linked in.
+
+That paragraph is the thing not to lose track of. If a decision here conflicts with it, the decision is
+wrong.
+
+## What the kernel guarantees, and what it refuses
+
+**Guarantees a plugin:**
+
+- a defined entry point, called once at boot, with no privileges implied by being present
+- the services it was *granted*, and nothing else
+- a recorded answer for every request — granted, refused, or unavailable
+- that its output cannot corrupt kernel state: no pointers into kernel structures, no DMA addresses,
+  no port access
+
+**Refuses a plugin:**
+
+- raw port I/O, MMIO, or interrupt vectors — those belong to drivers
+- direct calls into `store.c`, `virtio.c`, `kernel.c` internals
+- any capability not present in its grant, at any time, including late in a session
+- "temporary" or implied permissions: a capability is an entry in a table or it does not exist
+
+## The capability list (v0)
+
+| Capability | Grants | Notes |
+|---|---|---|
+| `console.write` | append text to the console the plugin owns | never the kernel's panic path |
+| `input.read` | read keystrokes routed to the plugin | empty buffer is not an error |
+| `storage.read` | read records by index, within a declared range | |
+| `storage.write` | write records, within a declared range | refused unless explicitly granted |
+| `time.now` | monotonic ticks | |
+
+A capability is a **number plus a bound** — `storage.write` to records 0–4091 is a different grant from
+`storage.write` to the whole device, and the kernel enforces the bound, not the plugin's good manners.
+
+## What "secure access" means here, and what it does not
+
+It means **enforcement and a record**:
+
+- the grant table is fixed before the plugin runs, and is not settable by the plugin
+- every request is checked; every refusal is recorded as an event (`evt id=cap.deny`)
+- the human attaching an interface is not thereby trusted with the machine
+
+It does **not** mean encryption, authentication over a wire, or a threat model against a hostile human at
+the console. Those are separate milestones and none of them can be claimed from a capability table. Saying
+otherwise is the overclaim this project exists to avoid.
+
+## How it is delivered — now, and later, without changing the contract
+
+**Now (no filesystem, no loader):** the plugin is a linked module with one exported entry,
+
+```
+void plugin_main(const kernel_services *svc);
+```
+
+`kernel_services` contains only the granted capability handles. The kernel calls it once, after drivers
+have probed, and the human sees whatever the plugin draws or prints. Headless default: with no plugin
+granted `console.write`, the kernel prints to serial and VGA and never asks for input.
+
+**Later:** the same `plugin_main` symbol, loaded from storage once M30 gives us a block device and a
+format to put it in. The entry point, the services struct and the grant table stay identical, so a plugin
+written today is the plugin that loads tomorrow.
+
+## Where it sits on the stick
+
+```
+LBA 0            boot sector
+LBA 2048         kernel, drivers, and the linked plugin — one image
+LBA 32768        the log area (M24)
+```
+
+One image on purpose: there is no filesystem to put a second one in, and the contract is what has to
+survive the change, not the packaging.
+
+## Pass condition
+
+1. A plugin granted only `console.write` can print, and **fails loudly** if it tries `storage.write`.
+2. A refusal is recorded as an event, with the capability named.
+3. With no plugin granted any capability, the kernel still boots, still records, and never blocks on input.
+4. The same plugin source links into the image and — later — loads from storage, with no change to either.
+
+## What this deliberately is not
+
+- **Not a userspace.** There is no isolation, no address space, no privilege ring. A plugin runs in ring 0
+  and a bug in it is a kernel bug. That is a limitation to state, not a design to admire.
+- **Not a security boundary against the human.** An interface on the machine's own console cannot be
+  protected from someone holding the machine. The gate is for *software* — drivers, plugins, and later an
+  agent — not for people.
+- **Not a GUI toolkit.** Text, a cursor, and keystrokes.
+
+## The one sentence to keep
+
+**The agent owns the machine; a person attaches an interface; the kernel decides what that interface may do,
+and writes down every refusal.**

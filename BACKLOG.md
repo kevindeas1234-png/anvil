@@ -61,6 +61,17 @@ kernel can write to its own medium, any journal would live and die with the emul
 a later session can resume from the medium alone.
 **Spec:** `M29-JOURNAL.md`.
 
+### [ ] M21 - the capability table (was 0.3.0 in the ladder)
+A grant table the kernel owns: capability plus bound, checked per request, refusals recorded.
+**Pass:** a plugin granted only console.write is refused storage.write, and the refusal appears as an
+event.
+**Spec:** `INTERFACE.md` (the contract), `CAPABILITY.md` (the measurement).
+
+### [ ] M30 - AHCI, polled
+Native SATA read/write with no interrupts. Retires the BIOS write path and gives ANVIL real storage.
+**Pass:** write a record to a SATA disk, read it back, hashes match; `store_selftest` runs on metal.
+**Why first among drivers:** it removes the `AH=43h` blocker instead of working around it.
+
 ## io_bench
 
 ### [x] Baseline harness
