@@ -15,7 +15,7 @@
 [BITS 16]
 [ORG 0x7C00]
 
-KERNEL_SECTORS equ 64              ; 32 KB of kernel space
+KERNEL_SECTORS equ 96              ; 48 KB of kernel space (invariant 16: raise it as a pair)
 CHUNK_SECTORS  equ 16              ; per AH=42h call: 8 KB, never crossing a segment
 CHUNKS         equ KERNEL_SECTORS / CHUNK_SECTORS
 
