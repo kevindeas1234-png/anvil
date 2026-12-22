@@ -136,6 +136,7 @@ static u32 g_bar5, g_bar6, g_cap, g_pi;
 static int g_ports_present, g_ports_started;
 static u32 g_first_ssts;   /* raw SSTS of the first implemented port */
 static u32 g_last_is, g_last_tfd, g_last_serr;   /* what the last command saw */
+static u32 g_id0, g_id1;                         /* first words of the identify block */
 
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
@@ -676,6 +677,23 @@ int ahci_test(void)
             continue;
         }
         print("ahci: identify returned\r\n");
+
+        /* The command completed with no task-file error and produced nothing:
+         * on metal that showed as ahci=0, port=4, tfd=0x50, seen=- . Either the
+         * drive answered and the DMA never wrote our buffer, or the buffer holds
+         * an IDENTIFY block we are misreading. The first two words answer which,
+         * and they travel in the panic line so a photograph cannot lose them. */
+        {
+            u32 *w = (u32 *)AHCI_BUF;
+            g_id0 = w[0];
+            g_id1 = w[1];
+            print("ahci: id words=0x");
+            put_hex(g_id0);
+            print(" 0x");
+            put_hex(g_id1);
+            print("\r\n");
+        }
+
         identify_model(AHCI_BUF, model, sizeof(model));
         {
             u16 *words = (u16 *)AHCI_BUF;
@@ -870,6 +888,8 @@ int ahci_ports_present(void) { return g_ports_present; }
 int ahci_ports_started(void) { return g_ports_started; }
 u32 ahci_first_ssts(void) { return g_first_ssts; }
 u32 ahci_last_is(void) { return g_last_is; }
+u32 ahci_id0(void) { return g_id0; }
+u32 ahci_id1(void) { return g_id1; }
 u32 ahci_last_tfd(void) { return g_last_tfd; }
 u32 ahci_last_serr(void) { return g_last_serr; }
 
