@@ -123,7 +123,9 @@ static int  g_seen_port = -1;
  * get one photograph, so the numbers travel in the panic line. */
 static int g_pci_seen;
 static int g_pci_storage;
-static u32 g_pci_storage_class;
+#define PCI_STORAGE_MAX 4
+static u32 g_pci_class[PCI_STORAGE_MAX];
+static int g_pci_class_count;
 
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
@@ -350,8 +352,9 @@ int ahci_test(void)
                  * naming, even if it is not the class we want: it is the
                  * difference between "the scan works" and "the scan is blind". */
                 if (base == 0x01u) {
-                    if (g_pci_storage == 0)
-                        g_pci_storage_class = (base << 16) | (sub << 8) | pif;
+                    u32 triple = (base << 16) | (sub << 8) | pif;
+                    if (g_pci_class_count < PCI_STORAGE_MAX)
+                        g_pci_class[g_pci_class_count++] = triple;
                     g_pci_storage++;
                     print("ahci: storage device ");
                     put_dec(bus);
@@ -685,9 +688,19 @@ int ahci_pci_storage(void)
     return g_pci_storage;
 }
 
-u32 ahci_pci_storage_class(void)
+/* Every mass-storage class triple seen, in scan order. One is not enough: the
+ * machine reported storage=2 and the class recorded was the NVMe (00010802),
+ * which says nothing about the SATA controller that should have matched. */
+int ahci_pci_class_count(void)
 {
-    return g_pci_storage_class;
+    return g_pci_class_count;
+}
+
+u32 ahci_pci_class_at(int index)
+{
+    if (index < 0 || index >= g_pci_class_count)
+        return 0;
+    return g_pci_class[index];
 }
 
 /* Writes are the dangerous operation: reads cannot destroy anything. Returns 1

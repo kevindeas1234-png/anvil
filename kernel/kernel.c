@@ -43,7 +43,8 @@ extern const char *ahci_target(void);
 extern int ahci_seen_port(void);
 extern int ahci_pci_seen(void);
 extern int ahci_pci_storage(void);
-extern u32 ahci_pci_storage_class(void);
+extern int ahci_pci_class_count(void);
+extern u32 ahci_pci_class_at(int index);
 extern const char *blk_name(void);
 extern u32 store_count(void);
 extern u32 store_fault_mode(void);
@@ -820,9 +821,19 @@ void exception_panic(u32 vector, u32 error, u32 eip)
     put_dec((u32)ahci_pci_seen());
     print(" storage=");
     put_dec((u32)ahci_pci_storage());
-    print(" class=");
-    put_hex(ahci_pci_storage_class());
     print("\r\n");
+    /* Every storage class, not just the first: the first was the NVMe, and
+     * knowing it exists told us nothing about the controller that should match. */
+    {
+        int k, n = ahci_pci_class_count();
+        for (k = 0; k < n; k++) {
+            print("panic: storage class=");
+            put_hex(ahci_pci_class_at(k));
+            print("\r\n");
+        }
+        if (n == 0)
+            print("panic: no storage devices seen\r\n");
+    }
     print("panic: eip=0x");
     put_hex(eip);
     print(" err=0x");
