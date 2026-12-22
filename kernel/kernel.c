@@ -41,6 +41,9 @@ extern const char *ahci_serial(void);
 extern const char *ahci_seen_serial(void);
 extern const char *ahci_target(void);
 extern int ahci_seen_port(void);
+extern int ahci_pci_seen(void);
+extern int ahci_pci_storage(void);
+extern u32 ahci_pci_storage_class(void);
 extern const char *blk_name(void);
 extern u32 store_count(void);
 extern u32 store_fault_mode(void);
@@ -796,22 +799,29 @@ void exception_panic(u32 vector, u32 error, u32 eip)
      * had scrolled off and the panic ring holds ten lines. This is the state at
      * the moment of the fault, which is what a person reading a photograph of
      * the screen actually needs. */
+    /* Three short lines, not one long one: the screen is 80 columns and a line
+     * that wraps loses its tail to the wrong row. The first metal boot's line
+     * ended "block=none s" with the store count cut off. */
     print("panic: disk ahci=");
     put_dec((u32)ahci_present());
     print(" port=");
     if (ahci_seen_port() < 0) print("-"); else put_dec((u32)ahci_seen_port());
-    print(" seen=");
-    print((char *)(ahci_seen_serial()[0] ? ahci_seen_serial() : "-"));
-    print(" want=");
-    print((char *)(ahci_target()[0] ? ahci_target() : "-"));
-    if (ahci_present()) {
-        print(" sectors=");
-        put_dec((u32)ahci_capacity_sectors());
-    }
     print(" block=");
     print((char *)blk_name());
     print(" store=");
     put_dec(store_count());
+    print("\r\n");
+    print("panic: seen=");
+    print((char *)(ahci_seen_serial()[0] ? ahci_seen_serial() : "-"));
+    print(" want=");
+    print((char *)(ahci_target()[0] ? ahci_target() : "-"));
+    print("\r\n");
+    print("panic: pci seen=");
+    put_dec((u32)ahci_pci_seen());
+    print(" storage=");
+    put_dec((u32)ahci_pci_storage());
+    print(" class=");
+    put_hex(ahci_pci_storage_class());
     print("\r\n");
     print("panic: eip=0x");
     put_hex(eip);

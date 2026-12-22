@@ -117,6 +117,14 @@ static char g_model[44];
 static char g_seen_serial[24];
 static int  g_seen_port = -1;
 
+/* How much the PCI scan actually saw. "No controller found" is two different
+ * faults wearing one message: config-space access that works but misses the
+ * device, and config-space access that returns 0xFFFF everywhere. On metal we
+ * get one photograph, so the numbers travel in the panic line. */
+static int g_pci_seen;
+static int g_pci_storage;
+static u32 g_pci_storage_class;
+
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
 #define ATA_WRITE_DMA_EXT 0x35
@@ -325,6 +333,8 @@ int ahci_test(void)
                 u32 cfg08, base, sub, pif;
                 if ((id & 0xFFFF) == 0xFFFF)
                     continue;
+
+                g_pci_seen++;
                 /* Register 0x08 layout is [31:24] base class, [23:16] subclass,
                  * [15:8] programming interface. An earlier version shifted the
                  * whole register by 24 and compared the result with 0x010601,
@@ -335,6 +345,24 @@ int ahci_test(void)
                 base = (cfg08 >> 24) & 0xFFu;
                 sub  = (cfg08 >> 16) & 0xFFu;
                 pif  = (cfg08 >> 8) & 0xFFu;
+
+                /* Anything that calls itself mass storage is worth counting and
+                 * naming, even if it is not the class we want: it is the
+                 * difference between "the scan works" and "the scan is blind". */
+                if (base == 0x01u) {
+                    if (g_pci_storage == 0)
+                        g_pci_storage_class = (base << 16) | (sub << 8) | pif;
+                    g_pci_storage++;
+                    print("ahci: storage device ");
+                    put_dec(bus);
+                    print(":");
+                    put_dec(slot);
+                    print(".");
+                    put_dec(func);
+                    print(" class=");
+                    put_hex((base << 16) | (sub << 8) | pif);
+                    print("\r\n");
+                }
                 if (base == 0x01u && sub == 0x06u && pif == 0x01u) {
                     found = 1;
                     found_bus = bus;
@@ -344,6 +372,12 @@ int ahci_test(void)
             }
         }
     }
+
+    print("ahci: pci seen=");
+    put_dec((u32)g_pci_seen);
+    print(" storage=");
+    put_dec((u32)g_pci_storage);
+    print("\r\n");
 
     if (!found) {
         print("ahci: no controller found\r\n");
@@ -639,6 +673,21 @@ int ahci_seen_port(void)
 const char *ahci_target(void)
 {
     return AHCI_TARGET_SERIAL;
+}
+
+int ahci_pci_seen(void)
+{
+    return g_pci_seen;
+}
+
+int ahci_pci_storage(void)
+{
+    return g_pci_storage;
+}
+
+u32 ahci_pci_storage_class(void)
+{
+    return g_pci_storage_class;
 }
 
 /* Writes are the dangerous operation: reads cannot destroy anything. Returns 1
