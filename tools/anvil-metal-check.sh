@@ -13,15 +13,42 @@
 # call the result evidence.
 set -eu
 
-DEV=${1:-/dev/sdb}
 WANT=W3T3PKP0
 TOOLS=/home/kevin/OS/tools
 OUT=/tmp/anvil-metal.img
 
-GOT=$(lsblk -dno SERIAL "$DEV")
-if [ "$GOT" != "$WANT" ]; then
-    echo "REFUSING: $DEV is '$GOT', expected the sacrificial disk '$WANT'" >&2
-    exit 2
+# Find the disk BY SERIAL, not by device letter.
+#
+# The first version defaulted to /dev/sdb. After the first metal boot, sdb had
+# become Z6ENHZC2 - ANVIL-DATA - and the script refused, which is the guard
+# working. But a default that has to be corrected by hand is a default that will
+# eventually be corrected wrongly, so the lookup is by serial:
+#
+#   no argument   -> find the disk whose serial is $WANT
+#   an argument   -> accept it only if its serial is $WANT
+if [ $# -ge 1 ]; then
+    DEV=$1
+    GOT=$(lsblk -dno SERIAL "$DEV" 2>/dev/null || echo missing)
+    if [ "$GOT" != "$WANT" ]; then
+        echo "REFUSING: $DEV is '$GOT', expected the sacrificial disk '$WANT'" >&2
+        exit 2
+    fi
+else
+    DEV=""
+    for candidate in /dev/sd? /dev/nvme?n?; do
+        [ -b "$candidate" ] || continue
+        if [ "$(lsblk -dno SERIAL "$candidate" 2>/dev/null)" = "$WANT" ]; then
+            DEV=$candidate
+            break
+        fi
+    done
+    if [ -z "$DEV" ]; then
+        echo "REFUSING: no disk attached has serial $WANT - is the sacrificial disk fitted?" >&2
+        echo "attached:" >&2
+        lsblk -dno NAME,SIZE,SERIAL | sed 's/^/  /' >&2
+        exit 2
+    fi
+    GOT=$WANT
 fi
 
 # The store's own size, taken from the reference implementation rather than

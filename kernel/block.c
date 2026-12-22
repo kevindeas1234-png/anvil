@@ -73,6 +73,17 @@ int blk_present(void)
     return choose() != BLOCK_NONE;
 }
 
+/* Which driver is serving this disk, for the panic report. On a machine with no
+ * serial port, the panic block is the only place a failure can explain itself. */
+const char *blk_name(void)
+{
+    switch (choose()) {
+    case BLOCK_AHCI:   return "ahci";
+    case BLOCK_VIRTIO: return "virtio";
+    default:           return "none";
+    }
+}
+
 u64 blk_capacity_sectors(void)
 {
     switch (choose()) {

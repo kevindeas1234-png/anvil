@@ -35,6 +35,11 @@ extern void timer_tick(void);
 extern int virtio_test(void);
 extern int store_selftest(void);
 extern int ahci_test(void);
+extern int ahci_present(void);
+extern unsigned long long ahci_capacity_sectors(void);
+extern const char *ahci_serial(void);
+extern const char *blk_name(void);
+extern u32 store_count(void);
 extern u32 store_fault_mode(void);
 
 typedef struct {
@@ -779,6 +784,27 @@ void exception_panic(u32 vector, u32 error, u32 eip)
     print("\r\n");
     print("panic: step=");
     put_dec(vga_last_step);   /* how far the kernel had got, as a number */
+    print("\r\n");
+
+    /* The disk path, in one line, for machines with no serial port.
+     *
+     * The first metal boot reached the shell, ticked ten times and panicked
+     * correctly - and told us nothing about the disk, because the ahci: lines
+     * had scrolled off and the panic ring holds ten lines. This is the state at
+     * the moment of the fault, which is what a person reading a photograph of
+     * the screen actually needs. */
+    print("panic: disk ahci=");
+    put_dec((u32)ahci_present());
+    if (ahci_present()) {
+        print(" serial=");
+        print((char *)ahci_serial());
+        print(" sectors=");
+        put_dec((u32)ahci_capacity_sectors());
+    }
+    print(" block=");
+    print((char *)blk_name());
+    print(" store=");
+    put_dec(store_count());
     print("\r\n");
     print("panic: eip=0x");
     put_hex(eip);
