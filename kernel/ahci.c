@@ -336,7 +336,19 @@ static int ahci_command(u32 abar, u32 port, u8 command, u64 lba, u16 count,
 
 /* --- bring one port up ------------------------------------------------- */
 
-static int port_start(u32 abar, u32 port)
+static void port_stop_at(u32 base)
+{
+    u32 i;
+
+    mmio_write(base, P_CMD, mmio_read(base, P_CMD) & ~(CMD_ST | CMD_FRE));
+    for (i = 0; i < 1000000u; i++) {
+        if (!(mmio_read(base, P_CMD) & (CMD_CR | CMD_FR)))
+            return;
+        mmio_write(base, P_CMD, mmio_read(base, P_CMD) & ~(CMD_ST | CMD_FRE));
+    }
+}
+
+static int port_start(u32 abar, u32 port, int use_comreset)
 {
     u32 base = port_base(abar, port);
     u32 i;
@@ -351,8 +363,11 @@ static int port_start(u32 abar, u32 port)
     if (mmio_read(base, P_CMD) & (CMD_CR | CMD_FR))
         return -1;
 
-    /* Take the link through a COMRESET now that the port is ours. */
-    link_comreset(base);
+    /* Only some bring-up orders need a COMRESET, and on metal the driver has so
+     * far not managed to train a link at all. Which sequence works is a question
+     * worth one boot, not five, so it is a parameter. */
+    if (use_comreset)
+        link_comreset(base);
 
     mmio_write(base, P_CLB, AHCI_CLB);
     mmio_write(base, P_CLBU, 0);
@@ -570,40 +585,63 @@ int ahci_test(void)
         put_hex(sig);
         print("\r\n");
 
-        if (port_start(abar, port) != 0) {
-            print("ahci: port did not start\r\n");
-            continue;
-        }
-
-        g_ports_started++;
-
-        /* Starting the port clears ST/FRE, which disturbs the link the firmware
-         * had already brought up. Issuing a command immediately produced, on
-         * metal:
+        /* Bring the link up, trying the sequences in order and REPORTING WHICH
+         * ONE WORKED.
          *
-         *     is=0x00000040 (PCS, port connect change - not a task file error)
-         *     serr=0x04000000 (PHY internal error)
+         * Every metal boot so far has ended somewhere in this sequence, and each
+         * one cost a walk to the machine. The combinations are cheap to try back
+         * to back, so one photograph can answer them all:
          *
-         * which is a command that never completed because the link was still
-         * re-establishing. Wait for DET=3 again before believing the port is
-         * ready, and say so on screen if it never comes. */
-        (void)link_wait(base);
-        if ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) != SSTS_DET_PRESENT) {
-            /* one more attempt: some drives are slow to train after a reset */
-            link_comreset(base);
-        }
+         *   A  start without COMRESET (keep the firmware's trained link)
+         *   B  COMRESET after the start, then wait again
+         *   C  full stop, COMRESET inside the start sequence, then wait
+         */
         {
-            u32 after = mmio_read(base, P_SSTS);
+            int l_a = 0, l_b = 0, l_c = 0;
+
+            if (port_start(abar, port, 0) == 0) {
+                (void)link_wait(base);
+                l_a = ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) == SSTS_DET_PRESENT) ? 1 : 0;
+            } else {
+                print("ahci: port did not start (A)\r\n");
+            }
+
+            if (!l_a) {
+                link_comreset(base);
+                l_b = ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) == SSTS_DET_PRESENT) ? 1 : 0;
+            }
+
+            if (!l_a && !l_b) {
+                port_stop_at(base);
+                if (port_start(abar, port, 1) == 0) {
+                    (void)link_wait(base);
+                    l_c = ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) == SSTS_DET_PRESENT) ? 1 : 0;
+                } else {
+                    print("ahci: port did not start (C)\r\n");
+                }
+            }
+
             print("ahci: port ");
             put_dec(port);
-            print(" started, ssts=0x");
-            put_hex(after);
+            print(" link A=");
+            put_dec((u32)l_a);
+            print(" B=");
+            put_dec((u32)l_b);
+            print(" C=");
+            put_dec((u32)l_c);
+            print(" ssts=0x");
+            put_hex(mmio_read(base, P_SSTS));
+            print(" det=0x");
+            put_hex(mmio_read(base, P_CMD));
             print("\r\n");
-            if ((after & SSTS_DET_MASK) != SSTS_DET_PRESENT) {
-                print("ahci: link did not come back\r\n");
+
+            if (!l_a && !l_b && !l_c) {
+                print("ahci: port link down, skipping\r\n");
                 continue;
             }
         }
+
+        g_ports_started++;
 
         /* Read the signature AGAIN, now that the port is running. The value
          * taken before the start is not the drive's signature: on this
