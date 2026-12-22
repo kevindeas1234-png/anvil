@@ -70,6 +70,19 @@ CCFLAGS="-target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic
 -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx \
 -msoft-float -O2 -c"
 
+# A metal image may only write to ONE disk, named at compile time by its serial.
+# Emulator builds leave it unset: QEMU's drive serial is not knowable here, and a
+# guard that fired on every test run would be taught to be ignored.
+#
+#   AOS_METAL_TARGET=W3T3PKP0 sh test.sh metal
+#
+# The escaping is deliberate: the compiler must receive a C string literal, so
+# the quotes have to survive the shell and arrive as \"...\".
+if [ -n "${AOS_METAL_TARGET:-}" ]; then
+    CCFLAGS="$CCFLAGS -DAHCI_TARGET_SERIAL=\"${AOS_METAL_TARGET}\""
+    say "metal build: writes restricted to serial ${AOS_METAL_TARGET}"
+fi
+
 mkdir -p build images logs
 rm -f "$LOG"
 

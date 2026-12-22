@@ -204,6 +204,7 @@ EVT_FIELDS = {
     "ahci.controller": ("bus", "slot", "abar"),
     "ahci.port":       ("port", "sig"),
     "ahci.identify":   ("model",),
+    "ahci.target":     ("serial", "sectors_lo"),
     "ahci.read":       ("lba", "hash"),
     "ahci.write":      ("lba", "hash"),
     "panic":        ("vector", "eip", "err", "step"),

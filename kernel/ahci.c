@@ -81,6 +81,26 @@ extern void put_hex(u32 value);
 #define SSTS_DET_MASK 0x0Fu
 #define SSTS_DET_PRESENT 3u
 
+/* A metal build names the ONE disk it is allowed to write to, because the
+ * machine has three disks and two of them hold data. Emulator builds leave
+ * this empty: QEMU's drive serial cannot be known at compile time, and a guard
+ * that fires on every test run would be taught to be ignored.
+ *
+ *   zig cc ... -DAHCI_TARGET_SERIAL='"W3T3PKP0"'
+ */
+#ifndef AHCI_TARGET_SERIAL
+#define AHCI_TARGET_SERIAL ""
+#endif
+
+static int str_eq(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
 /* What the self-test discovered, kept so the block layer can use the same port
  * afterwards. The self-test is what brings the device up; these are its
  * findings, not a second discovery path that could disagree with it. */
@@ -460,6 +480,11 @@ int ahci_test(void)
             print(" serial=");
             print(g_serial);
             print("\r\n");
+
+            evt_begin("ahci.target");
+            evt_str("serial", g_serial);
+            evt_u32("sectors_lo", (u32)g_capacity);
+            evt_end();
         }
         print("ahci: model=\"");
         print(model);
@@ -573,6 +598,36 @@ const char *ahci_model(void)
     return g_model;
 }
 
+/* Writes are the dangerous operation: reads cannot destroy anything. Returns 1
+ * when this build may write to the disk it found, 0 when it may not. Printed
+ * once, with both serials, so a refusal is evidence and not a silence. */
+static int write_allowed(void)
+{
+    static int reported = 0;
+    int ok = 1;
+
+    if (AHCI_TARGET_SERIAL[0] != '\0')
+        ok = str_eq(g_serial, AHCI_TARGET_SERIAL);
+
+    if (!reported) {
+        reported = 1;
+        if (AHCI_TARGET_SERIAL[0] == '\0') {
+            print("ahci: writes unrestricted (emulator build)\r\n");
+        } else if (ok) {
+            print("ahci: target serial ");
+            print(AHCI_TARGET_SERIAL);
+            print(" matches - writes allowed\r\n");
+        } else {
+            print("ahci: REFUSING writes: found serial ");
+            print(g_serial);
+            print(", this build may only write to ");
+            print(AHCI_TARGET_SERIAL);
+            print("\r\n");
+        }
+    }
+    return ok;
+}
+
 int ahci_read_sector(u64 lba, void *buffer)
 {
     if (!g_ready || lba >= g_capacity)
@@ -583,6 +638,8 @@ int ahci_read_sector(u64 lba, void *buffer)
 int ahci_write_sector(u64 lba, const void *buffer)
 {
     if (!g_ready || lba >= g_capacity)
+        return -1;
+    if (!write_allowed())
         return -1;
     return ahci_command(g_abar, g_port, ATA_WRITE_DMA_EXT, lba, 1, (u32)buffer, 1);
 }
@@ -603,6 +660,8 @@ int ahci_write_run(u64 lba, const void *buffer, u32 sectors)
     if (!g_ready || sectors == 0 || sectors > 128)
         return -1;
     if (lba + (u64)sectors > g_capacity)
+        return -1;
+    if (!write_allowed())
         return -1;
 
     for (i = 0; i < sectors; i++) {

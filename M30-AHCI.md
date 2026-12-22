@@ -108,6 +108,46 @@ Run on Windows/QEMU 11.1 and Debian/QEMU 10.0.13 as well: four passes, two drive
 `verify.py` now prints which driver was chosen and requires the reported capacity to match the medium's
 real size (16,384 sectors for the 8 MiB image).
 
+## The guard, and how a machine with no screen reports
+
+Before any metal boot there has to be a guard, because node-0001 has three disks and two of them hold
+data. A metal image names **the one serial it may write to**, at compile time:
+
+```
+AOS_METAL_TARGET=W3T3PKP0 sh test.sh metal
+```
+
+Emulator builds leave it unset, because QEMU's drive serial is not knowable ahead of time, and a guard
+that fired on every test run would be taught to be ignored. The check is proven in the emulator by
+building for a serial QEMU does not have:
+
+```
+block: ahci, serial QM00005 sectors=16384
+ahci: REFUSING writes: found serial QM00005, this build may only write to W3T3PKP0
+store: init failed
+[FAIL] storage tests did not run
+```
+
+A refusal on the first write, named in both serials, and the harness calls it a FAIL rather than a
+pass. That is what the metal image is trusted on.
+
+### The disk is the channel
+
+The node has no serial port that works and no framebuffer driver yet, so ANVIL cannot tell anyone what
+it did by talking. It can tell us by **writing**, and Linux - booted afterwards, over SSH - can read
+those sectors and check them with `tools/rawstore_check.py`, which was written before the kernel and
+defines the format independently.
+
+`tools/anvil-metal-check.sh` does exactly that, refuses any device whose serial is not the sacrificial
+disk, and reports a negative honestly. Its baseline, taken before any metal boot:
+
+```
+NO: no ANVILRS1 magic. Either ANVIL never wrote here, or it never ran.
+store: superblock count=1229146438 fnv=0x54204c41 INVALID
+```
+
+A verifier that cannot report a negative proves nothing; this one does, on demand.
+
 ## What is still not true
 
 * **The store runs on AHCI, but only in an emulator.** Emulated AHCI on two hosts is a weaker claim

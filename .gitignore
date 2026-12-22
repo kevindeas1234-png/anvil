@@ -26,3 +26,4 @@ _err.txt
 
 # report.bat writes its captured run output here
 reports/
+images/anvil-metal.img
