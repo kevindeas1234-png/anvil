@@ -490,6 +490,21 @@ int ahci_test(void)
         print(model);
         print("\"\r\n");
 
+        /* A machine with more than one drive on the controller: keep looking
+         * until the port whose serial matches the build's target. Taking the
+         * first present port would find ANVIL-DATA on node-0001, refuse every
+         * write (correctly), and look exactly like a driver that does not work.
+         * With no target set - emulator builds - the first present port wins,
+         * which is what the tests expect. */
+        if (AHCI_TARGET_SERIAL[0] != '\0' && !str_eq(g_serial, AHCI_TARGET_SERIAL)) {
+            print("ahci: port ");
+            put_dec(port);
+            print(" is serial ");
+            print(g_serial);
+            print(" - not the target, looking further\r\n");
+            continue;
+        }
+
         /* The record grammar is key=value separated by spaces, so a model with
          * spaces in it breaks the parser: verify.py rejected the line outright.
          * Print the readable name, record an unambiguous one. */
