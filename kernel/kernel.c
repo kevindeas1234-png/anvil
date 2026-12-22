@@ -38,6 +38,9 @@ extern int ahci_test(void);
 extern int ahci_present(void);
 extern unsigned long long ahci_capacity_sectors(void);
 extern const char *ahci_serial(void);
+extern const char *ahci_seen_serial(void);
+extern const char *ahci_target(void);
+extern int ahci_seen_port(void);
 extern const char *blk_name(void);
 extern u32 store_count(void);
 extern u32 store_fault_mode(void);
@@ -795,9 +798,13 @@ void exception_panic(u32 vector, u32 error, u32 eip)
      * the screen actually needs. */
     print("panic: disk ahci=");
     put_dec((u32)ahci_present());
+    print(" port=");
+    if (ahci_seen_port() < 0) print("-"); else put_dec((u32)ahci_seen_port());
+    print(" seen=");
+    print((char *)(ahci_seen_serial()[0] ? ahci_seen_serial() : "-"));
+    print(" want=");
+    print((char *)(ahci_target()[0] ? ahci_target() : "-"));
     if (ahci_present()) {
-        print(" serial=");
-        print((char *)ahci_serial());
         print(" sectors=");
         put_dec((u32)ahci_capacity_sectors());
     }

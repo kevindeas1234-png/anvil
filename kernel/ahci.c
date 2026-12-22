@@ -111,6 +111,12 @@ static u64  g_capacity;
 static char g_serial[24];
 static char g_model[44];
 
+/* The last serial any port reported, whether or not it was accepted. On metal
+ * the difference between "no controller" and "the wrong serial" is the whole
+ * debugging direction, and only one of the two is fixed in this file. */
+static char g_seen_serial[24];
+static int  g_seen_port = -1;
+
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
 #define ATA_WRITE_DMA_EXT 0x35
@@ -475,6 +481,13 @@ int ahci_test(void)
                 g_model[k] = model[k];
             g_model[k] = '\0';
 
+            /* Remember it before any target check: a refusal should be able to
+             * say what it refused. */
+            for (k = 0; k < sizeof(g_seen_serial) - 1 && g_serial[k]; k++)
+                g_seen_serial[k] = g_serial[k];
+            g_seen_serial[k] = '\0';
+            g_seen_port = (int)port;
+
             print("ahci: sectors=");
             put_dec((u32)g_capacity);
             print(" serial=");
@@ -611,6 +624,21 @@ const char *ahci_serial(void)
 const char *ahci_model(void)
 {
     return g_model;
+}
+
+const char *ahci_seen_serial(void)
+{
+    return g_seen_serial;
+}
+
+int ahci_seen_port(void)
+{
+    return g_seen_port;
+}
+
+const char *ahci_target(void)
+{
+    return AHCI_TARGET_SERIAL;
 }
 
 /* Writes are the dangerous operation: reads cannot destroy anything. Returns 1
