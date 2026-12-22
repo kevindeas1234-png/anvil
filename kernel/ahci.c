@@ -131,6 +131,7 @@ static int g_pci_class_count;
  * panic report. On metal this is the only place it can be read. */
 static u32 g_bar5, g_bar6, g_cap, g_pi;
 static int g_ports_present, g_ports_started;
+static u32 g_first_ssts;   /* raw SSTS of the first implemented port */
 
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
@@ -198,6 +199,22 @@ static void zero_bytes(u32 address, u32 length)
 static u32 port_base(u32 abar, u32 port)
 {
     return abar + 0x100u + port * 0x80u;
+}
+
+/* Wait for a port's link to come up, bounded, using MMIO reads as the delay.
+ * There is no timer here that is safe to touch this early, and a link needs time
+ * that a tight polling loop does not give it. */
+static int link_wait(u32 base)
+{
+    u32 attempt, spin;
+
+    for (attempt = 0; attempt < 400u; attempt++) {
+        if ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) == SSTS_DET_PRESENT)
+            return 1;
+        for (spin = 0; spin < 2000u; spin++)
+            (void)mmio_read(base, 0x00);
+    }
+    return 0;
 }
 
 /* --- one command ------------------------------------------------------- */
@@ -421,15 +438,21 @@ int ahci_test(void)
     evt_hex32("abar", abar);
     evt_end();
 
-    /* 3. enable AHCI and take the HBA out of reset */
-    mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_AE);
-    mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_HR);
-    {
-        u32 i;
-        for (i = 0; i < 1000000u; i++)
-            if (!(mmio_read(abar, HBA_GHC) & GHC_HR))
-                break;
-    }
+    /* 3. enable AHCI - and do NOT reset the HBA.
+     *
+     * GHC.HR forces a COMRESET, after which every SATA link has to re-negotiate.
+     * That takes hundreds of milliseconds, and the first metal boot polled the
+     * ports immediately in a tight loop and saw no drives at all:
+     *
+     *     cap=ef36ff25 pi=00000033 bar5=fc680000 present=0 started=0
+     *
+     * The controller was healthy and MMIO worked - cap and pi agree with each
+     * other, which is exactly what a working register file looks like. The links
+     * were simply still coming up. QEMU presents links instantly, which is why
+     * resetting looked harmless for the whole life of this driver until now.
+     *
+     * The firmware has already brought the links up. There is nothing to gain by
+     * throwing that away, so the reset is gone rather than given a longer wait. */
     mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_AE);
 
     cap = mmio_read(abar, HBA_CAP);
@@ -448,8 +471,14 @@ int ahci_test(void)
         if (!(pi & (1u << port)))
             continue;
         base = port_base(abar, port);
+
+        /* Give the link a moment before believing a DET value. */
+        (void)link_wait(base);
+
         ssts = mmio_read(base, P_SSTS);
         sig = mmio_read(base, P_SIG);
+        if (port == 0 || g_first_ssts == 0)
+            g_first_ssts = ssts;
 
         /* Print every implemented port, not only the ones that look present.
          * When this driver first ran, the port carrying the drive reported
@@ -696,6 +725,7 @@ u32 ahci_cap(void) { return g_cap; }
 u32 ahci_pi(void) { return g_pi; }
 int ahci_ports_present(void) { return g_ports_present; }
 int ahci_ports_started(void) { return g_ports_started; }
+u32 ahci_first_ssts(void) { return g_first_ssts; }
 
 int ahci_pci_seen(void)
 {

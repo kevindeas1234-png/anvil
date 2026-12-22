@@ -49,6 +49,7 @@ extern unsigned ahci_cap(void);
 extern unsigned ahci_pi(void);
 extern int ahci_ports_present(void);
 extern int ahci_ports_started(void);
+extern unsigned ahci_first_ssts(void);
 extern int ahci_pci_class_count(void);
 extern u32 ahci_pci_class_at(int index);
 extern const char *blk_name(void);
@@ -842,6 +843,8 @@ void exception_panic(u32 vector, u32 error, u32 eip)
     put_dec((u32)ahci_ports_present());
     print(" started=");
     put_dec((u32)ahci_ports_started());
+    print(" ssts=");
+    put_hex(ahci_first_ssts());
     print("\r\n");
 
     /* Every storage class, not just the first: the first was the NVMe, and
