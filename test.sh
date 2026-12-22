@@ -79,13 +79,18 @@ say "2/6 kernel entry"
 "$NASM" -f elf32 kernel/entry.asm -o build/entry.o || die "entry failed"
 say "3/6 interrupt stubs"
 "$NASM" -f elf32 kernel/isr.asm -o build/isr.o || die "isr failed"
+# The real-mode trampoline kernel.c calls for BIOS disk access (M24). build.bat
+# assembles this as 3b/6; leaving it out here links clean on Windows and fails
+# on every POSIX host with "undefined symbol: bios_disk_read".
+say "3b/6 BIOS caller"
+"$NASM" -f elf32 kernel/bios.asm -o build/bios.o || die "bios failed"
 say "4/6 compiling C"
 "$ZIG" cc $CCFLAGS kernel/kernel.c -o build/kernel.o || die "kernel.c failed"
 "$ZIG" cc $CCFLAGS kernel/virtio.c -o build/virtio.o || die "virtio.c failed"
 "$ZIG" cc $CCFLAGS kernel/store.c -o build/store.o || die "store.c failed"
 say "5/6 linking at 0x10000"
 "$ZIG" cc -target x86-freestanding -nostdlib -Wl,-T,"$ROOT/kernel/linker.ld" \
-    -o build/kernel.elf build/entry.o build/isr.o build/kernel.o \
+    -o build/kernel.elf build/entry.o build/isr.o build/bios.o build/kernel.o \
     build/virtio.o build/store.o || die "link failed"
 say "6/6 flattening and packaging"
 "$ZIG" objcopy -O binary build/kernel.elf build/kernel.bin || die "objcopy failed"
