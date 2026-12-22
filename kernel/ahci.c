@@ -538,6 +538,30 @@ int ahci_test(void)
 
         g_ports_started++;
 
+        /* Starting the port clears ST/FRE, which disturbs the link the firmware
+         * had already brought up. Issuing a command immediately produced, on
+         * metal:
+         *
+         *     is=0x00000040 (PCS, port connect change - not a task file error)
+         *     serr=0x04000000 (PHY internal error)
+         *
+         * which is a command that never completed because the link was still
+         * re-establishing. Wait for DET=3 again before believing the port is
+         * ready, and say so on screen if it never comes. */
+        (void)link_wait(base);
+        {
+            u32 after = mmio_read(base, P_SSTS);
+            print("ahci: port ");
+            put_dec(port);
+            print(" started, ssts=0x");
+            put_hex(after);
+            print("\r\n");
+            if ((after & SSTS_DET_MASK) != SSTS_DET_PRESENT) {
+                print("ahci: link did not come back\r\n");
+                continue;
+            }
+        }
+
         /* Read the signature AGAIN, now that the port is running. The value
          * taken before the start is not the drive's signature: on this
          * controller it read 0xffffffff, all ones, on the very port that then
@@ -559,7 +583,9 @@ int ahci_test(void)
         zero_bytes(AHCI_BUF, 512);
         print("ahci: identify...\r\n");
         if (ahci_command(abar, port, ATA_IDENTIFY, 0, 0, AHCI_BUF, 0) != 0) {
-            print("ahci: identify failed is=");
+            print("ahci: identify failed on port ");
+            put_dec(port);
+            print(" is=");
             put_hex(g_last_is);
             print(" tfd=");
             put_hex(g_last_tfd);
