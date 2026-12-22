@@ -79,8 +79,10 @@ CCFLAGS="-target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic
 # The escaping is deliberate: the compiler must receive a C string literal, so
 # the quotes have to survive the shell and arrive as \"...\".
 if [ -n "${AOS_METAL_TARGET:-}" ]; then
-    CCFLAGS="$CCFLAGS -DAHCI_TARGET_SERIAL=\"${AOS_METAL_TARGET}\""
-    say "metal build: writes restricted to serial ${AOS_METAL_TARGET}"
+    # A metal build also refuses to call the firmware at all. On node-0001 the
+    # BIOS reset call never returns, and it sits before everything useful.
+    CCFLAGS="$CCFLAGS -DAHCI_TARGET_SERIAL=\"${AOS_METAL_TARGET}\" -DAOS_BIOS_PROBE=0"
+    say "metal build: writes restricted to serial ${AOS_METAL_TARGET}; BIOS probe off"
 fi
 
 mkdir -p build images logs

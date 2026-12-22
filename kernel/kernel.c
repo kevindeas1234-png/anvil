@@ -1053,6 +1053,16 @@ void kmain(u32 boot_info_addr)
      * A reset touches no buffer and no sector - it only talks to the controller.
      * If this returns, the call convention and the real-mode environment are
      * sound, and the problem is specific to the write. */
+/* A BIOS probe in the boot path is a bet that the firmware answers. On
+ * node-0001 (A520I AC) it does not: the screen stops at "bios reset: 0x" and
+ * the value is never printed, because the call never returns. Everything after
+ * it - idt, e820, paging, heap, AHCI, the store - never runs.
+ *
+ * Metal builds set AOS_BIOS_PROBE=0 and never ask the firmware anything: with
+ * AHCI there is nothing left to ask it for. Emulator builds keep the probe, so
+ * the M24 evidence it produces (reads return, writes hang) is still recorded
+ * where it is safe to record it. */
+#if !defined(AOS_BIOS_PROBE) || AOS_BIOS_PROBE
     print("bios reset: 0x");
     put_hex(bios_disk_reset(bi->drive));
     print("\r\n");
@@ -1067,6 +1077,9 @@ void kmain(u32 boot_info_addr)
         put_hex(bios_disk_read(bi->drive, 2080, 1, (u32)log_sector));
         print("\r\n");
     }
+#else
+    print("bios: probe skipped (metal build - the firmware is not asked)\r\n");
+#endif
 
     idt_install();
     vga_step(6);
