@@ -127,6 +127,11 @@ static int g_pci_storage;
 static u32 g_pci_class[PCI_STORAGE_MAX];
 static int g_pci_class_count;
 
+/* Everything between "found the device" and "started a port", kept for the
+ * panic report. On metal this is the only place it can be read. */
+static u32 g_bar5, g_bar6, g_cap, g_pi;
+static int g_ports_present, g_ports_started;
+
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
 #define ATA_WRITE_DMA_EXT 0x35
@@ -399,7 +404,9 @@ int ahci_test(void)
     command_reg = pci_read32(found_bus, found_slot, found_func, 0x04) & 0xFFFF;
     pci_write32(found_bus, found_slot, found_func, 0x04, command_reg | 0x0006u);
 
-    abar = pci_read32(found_bus, found_slot, found_func, 0x24) & 0xFFFFFFF0u;
+    g_bar5 = pci_read32(found_bus, found_slot, found_func, 0x24);
+    g_bar6 = pci_read32(found_bus, found_slot, found_func, 0x28);
+    abar = g_bar5 & 0xFFFFFFF0u;
     print("ahci: abar=0x");
     put_hex(abar);
     print("\r\n");
@@ -427,6 +434,8 @@ int ahci_test(void)
 
     cap = mmio_read(abar, HBA_CAP);
     pi = mmio_read(abar, HBA_PI);
+    g_cap = cap;
+    g_pi = pi;
     print("ahci: cap=0x");
     put_hex(cap);
     print(" ports=0x");
@@ -458,6 +467,7 @@ int ahci_test(void)
 
         if ((ssts & SSTS_DET_MASK) != SSTS_DET_PRESENT)
             continue;
+        g_ports_present++;
         print("ahci: port ");
         put_dec(port);
         print(" present sig=0x");
@@ -468,6 +478,8 @@ int ahci_test(void)
             print("ahci: port did not start\r\n");
             continue;
         }
+
+        g_ports_started++;
 
         /* Read the signature AGAIN, now that the port is running. The value
          * taken before the start is not the drive's signature: on this
@@ -677,6 +689,13 @@ const char *ahci_target(void)
 {
     return AHCI_TARGET_SERIAL;
 }
+
+u32 ahci_bar5(void) { return g_bar5; }
+u32 ahci_bar6(void) { return g_bar6; }
+u32 ahci_cap(void) { return g_cap; }
+u32 ahci_pi(void) { return g_pi; }
+int ahci_ports_present(void) { return g_ports_present; }
+int ahci_ports_started(void) { return g_ports_started; }
 
 int ahci_pci_seen(void)
 {

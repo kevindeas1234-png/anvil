@@ -43,6 +43,12 @@ extern const char *ahci_target(void);
 extern int ahci_seen_port(void);
 extern int ahci_pci_seen(void);
 extern int ahci_pci_storage(void);
+extern unsigned ahci_bar5(void);
+extern unsigned ahci_bar6(void);
+extern unsigned ahci_cap(void);
+extern unsigned ahci_pi(void);
+extern int ahci_ports_present(void);
+extern int ahci_ports_started(void);
 extern int ahci_pci_class_count(void);
 extern u32 ahci_pci_class_at(int index);
 extern const char *blk_name(void);
@@ -822,6 +828,22 @@ void exception_panic(u32 vector, u32 error, u32 eip)
     print(" storage=");
     put_dec((u32)ahci_pci_storage());
     print("\r\n");
+    print("panic: ahci cap=");
+    put_hex(ahci_cap());
+    print(" pi=");
+    put_hex(ahci_pi());
+    print("\r\n");
+    print("panic: ahci bar5=");
+    put_hex(ahci_bar5());
+    print(" bar6=");
+    put_hex(ahci_bar6());
+    print("\r\n");
+    print("panic: ahci ports present=");
+    put_dec((u32)ahci_ports_present());
+    print(" started=");
+    put_dec((u32)ahci_ports_started());
+    print("\r\n");
+
     /* Every storage class, not just the first: the first was the NVMe, and
      * knowing it exists told us nothing about the controller that should match. */
     {
