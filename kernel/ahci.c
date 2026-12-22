@@ -71,6 +71,8 @@ extern void put_hex(u32 value);
 #define P_CI       0x38
 
 #define CMD_ST     (1u << 0)    /* start */
+#define CMD_SUD    (1u << 1)    /* spin-up device */
+#define CMD_POD    (1u << 2)    /* power on device */
 #define CMD_FRE    (1u << 4)    /* FIS receive enable */
 #define CMD_FR     (1u << 14)   /* FIS receive running */
 #define CMD_CR     (1u << 15)   /* command list running */
@@ -359,13 +361,24 @@ static int port_start(u32 abar, u32 port)
 
     mmio_write(base, P_SERR, 0xFFFFFFFFu);
     mmio_write(base, P_IS, 0xFFFFFFFFu);
-    mmio_write(base, P_CMD, CMD_FRE | CMD_ST);
+
+    /* POD and SUD are not optional decorations.
+     *
+     * Writing PxCMD = FRE|ST alone CLEARS the power-on-device and spin-up-device
+     * bits, which removes power from the drive. On metal that looked like a link
+     * that would not train: two ports reported DET=3 before the start, neither
+     * reported it afterwards, no command was ever issued, and a COMRESET did not
+     * help - because the device had been switched off. QEMU does not care, so
+     * this line was wrong for the entire life of the driver and every test
+     * passed. */
+    mmio_write(base, P_CMD, CMD_FRE | CMD_ST | CMD_SUD | CMD_POD);
 
     for (i = 0; i < 1000000u; i++) {
         u32 cmd = mmio_read(base, P_CMD);
         if ((cmd & CMD_FR) && (cmd & CMD_CR))
             return 0;
     }
+    print("ahci: port command register did not start\r\n");
     return -1;
 }
 
