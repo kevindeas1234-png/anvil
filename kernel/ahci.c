@@ -261,14 +261,26 @@ static int ahci_command(u32 abar, u32 port, u8 command, u64 lba, u16 count,
     prdt[0] = buf;
     prdt[1] = 0;
     prdt[2] = 0;
-    prdt[3] = (u32)(count * 512u) - 1u;
+    /* The PRDT describes the DMA transfer; `count` is the FIS sector count.
+     *
+     * They are not the same number for IDENTIFY DEVICE: the count field is
+     * ignored by the drive, so it is legitimately 0, while the transfer is still
+     * 512 bytes. Using count here produced 0 - 1 = 0xFFFFFFFF, i.e. a 4 MB
+     * transfer with the interrupt bit set, aimed at a 512-byte buffer. QEMU
+     * capped it at the 512 bytes the device actually sent and the command
+     * completed; real hardware on port 1 of node-0001 stopped dead after the
+     * port started, which is exactly where a PRDT like that takes you. */
+    {
+        u32 bytes = (command == ATA_IDENTIFY) ? 512u : (count * 512u);
+        prdt[3] = bytes - 1u;
+    }
 
     /* clear any stale status, then start the command */
     mmio_write(base, P_IS, 0xFFFFFFFFu);
     mmio_write(base, P_SERR, 0xFFFFFFFFu);
     mmio_write(base, P_CI, 1u);
 
-    for (i = 0; i < 40000000u; i++) {
+    for (i = 0; i < 4000000u; i++) {   /* ~1s on metal, long enough for a real drive */
         u32 ci = mmio_read(base, P_CI);
         u32 is = mmio_read(base, P_IS);
         u32 tfd = mmio_read(base, P_TFD);
@@ -529,10 +541,12 @@ int ahci_test(void)
 
         /* 5. IDENTIFY DEVICE */
         zero_bytes(AHCI_BUF, 512);
+        print("ahci: identify...\r\n");
         if (ahci_command(abar, port, ATA_IDENTIFY, 0, 0, AHCI_BUF, 0) != 0) {
             print("ahci: identify failed\r\n");
             continue;
         }
+        print("ahci: identify returned\r\n");
         identify_model(AHCI_BUF, model, sizeof(model));
         {
             u16 *words = (u16 *)AHCI_BUF;
