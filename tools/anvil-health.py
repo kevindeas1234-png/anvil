@@ -179,8 +179,31 @@ def rate(first, last, hours):
     return (last - first) / (hours / 24.0)
 
 
+def present_serials():
+    """Which disks are actually fitted right now.
+
+    A history file outlives the disk it describes. Without this check, replacing a
+    failing drive leaves a report that alerts forever about hardware that is not
+    in the machine - and an alert that cannot stop is one people learn to ignore.
+    The record stays; the alert does not.
+    """
+    serials = set()
+    try:
+        for name in os.listdir("/sys/block"):
+            if not (name.startswith("sd") or name.startswith("nvme")):
+                continue
+            out = subprocess.run(["lsblk", "-dno", "SERIAL", "/dev/" + name],
+                                 capture_output=True, text=True, timeout=15).stdout.strip()
+            if out:
+                serials.add(out)
+    except Exception:
+        pass
+    return serials
+
+
 def report():
     files = sorted(f for f in os.listdir(HEALTH_DIR) if f.endswith(".csv")) if os.path.isdir(HEALTH_DIR) else []
+    fitted = present_serials()
     if not files:
         print("no history yet - run: anvil-health sample")
         return 0
@@ -202,6 +225,13 @@ def report():
         serial, role, model = last["serial"], last["role"], last["model"]
         reasons, cable = [], []
         verdict = "STABLE"
+
+        if fitted and serial not in fitted:
+            print("\n  %s  (%s)" % (serial, role))
+            print("    model    : %s" % model)
+            print("    samples  : %d, last seen %s" % (len(rows), last["ts"]))
+            print("    verdict  : ABSENT - not fitted in this machine (retired or removed)")
+            continue
 
         if last["smart"] == "FAILED":
             verdict = "FAILING"
