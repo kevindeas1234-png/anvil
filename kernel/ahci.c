@@ -66,6 +66,7 @@ extern void put_hex(u32 value);
 #define P_TFD      0x20
 #define P_SIG      0x24
 #define P_SSTS     0x28
+#define P_SCTL     0x2C
 #define P_SERR     0x30
 #define P_CI       0x38
 
@@ -209,13 +210,35 @@ static int link_wait(u32 base)
 {
     u32 attempt, spin;
 
-    for (attempt = 0; attempt < 400u; attempt++) {
+    /* Generous on purpose. A SATA link that has been through a COMRESET takes
+     * hundreds of milliseconds to train, and this machine's display has already
+     * told us "link did not come back" once with a budget that was far too
+     * small. MMIO reads are the only delay available this early. */
+    for (attempt = 0; attempt < 3000u; attempt++) {
         if ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) == SSTS_DET_PRESENT)
             return 1;
-        for (spin = 0; spin < 2000u; spin++)
+        for (spin = 0; spin < 5000u; spin++)
             (void)mmio_read(base, 0x00);
     }
     return 0;
+}
+
+/* COMRESET, then wait for the link to train.
+ *
+ * This is the step that was missing. The firmware had the ports running; taking
+ * one over means stopping it, and stopping it drops the link. A SATA link does
+ * not re-establish by itself - it needs a COMRESET, exactly as the firmware
+ * performed at boot. Two ports reported DET=3 before the start and neither came
+ * back afterwards, with no command ever issued to fail: that is this. */
+static void link_comreset(u32 base)
+{
+    u32 spin;
+
+    mmio_write(base, P_SCTL, 1u);          /* DET=1: COMRESET */
+    for (spin = 0; spin < 20000u; spin++)
+        (void)mmio_read(base, 0x00);
+    mmio_write(base, P_SCTL, 0u);          /* DET=0: let it train */
+    (void)link_wait(base);
 }
 
 /* --- one command ------------------------------------------------------- */
@@ -325,6 +348,9 @@ static int port_start(u32 abar, u32 port)
     }
     if (mmio_read(base, P_CMD) & (CMD_CR | CMD_FR))
         return -1;
+
+    /* Take the link through a COMRESET now that the port is ours. */
+    link_comreset(base);
 
     mmio_write(base, P_CLB, AHCI_CLB);
     mmio_write(base, P_CLBU, 0);
@@ -549,6 +575,10 @@ int ahci_test(void)
          * re-establishing. Wait for DET=3 again before believing the port is
          * ready, and say so on screen if it never comes. */
         (void)link_wait(base);
+        if ((mmio_read(base, P_SSTS) & SSTS_DET_MASK) != SSTS_DET_PRESENT) {
+            /* one more attempt: some drives are slow to train after a reset */
+            link_comreset(base);
+        }
         {
             u32 after = mmio_read(base, P_SSTS);
             print("ahci: port ");
