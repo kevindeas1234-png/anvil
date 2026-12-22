@@ -132,6 +132,7 @@ static int g_pci_class_count;
 static u32 g_bar5, g_bar6, g_cap, g_pi;
 static int g_ports_present, g_ports_started;
 static u32 g_first_ssts;   /* raw SSTS of the first implemented port */
+static u32 g_last_is, g_last_tfd, g_last_serr;   /* what the last command saw */
 
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
@@ -286,10 +287,25 @@ static int ahci_command(u32 abar, u32 port, u8 command, u64 lba, u16 count,
         u32 tfd = mmio_read(base, P_TFD);
         if (ci & 1u)
             continue;
-        if ((is & IS_TFES) || (tfd & TFD_ERR))
+
+        /* Keep what the controller said, for the panic report. */
+        g_last_is = is;
+        g_last_tfd = tfd;
+        g_last_serr = mmio_read(base, P_SERR);
+
+        /* Success is judged by the AHCI-defined task-file error status bit, NOT
+         * by PxTFD.ERR. On node-0001's AMD controller PxTFD reads 0xff7f - every
+         * status bit set - on an empty port and on a populated one alike, before
+         * any command is issued. Testing TFD.ERR therefore declared every command
+         * a failure, including ones the drive had answered. A register that reads
+         * the same nonsense on an empty port is not reporting a drive state. */
+        if (is & IS_TFES)
             return -1;
         return 0;
     }
+    g_last_is = mmio_read(base, P_IS);
+    g_last_tfd = mmio_read(base, P_TFD);
+    g_last_serr = mmio_read(base, P_SERR);
     return -1;
 }
 
@@ -543,7 +559,13 @@ int ahci_test(void)
         zero_bytes(AHCI_BUF, 512);
         print("ahci: identify...\r\n");
         if (ahci_command(abar, port, ATA_IDENTIFY, 0, 0, AHCI_BUF, 0) != 0) {
-            print("ahci: identify failed\r\n");
+            print("ahci: identify failed is=");
+            put_hex(g_last_is);
+            print(" tfd=");
+            put_hex(g_last_tfd);
+            print(" serr=");
+            put_hex(g_last_serr);
+            print("\r\n");
             continue;
         }
         print("ahci: identify returned\r\n");
@@ -740,6 +762,9 @@ u32 ahci_pi(void) { return g_pi; }
 int ahci_ports_present(void) { return g_ports_present; }
 int ahci_ports_started(void) { return g_ports_started; }
 u32 ahci_first_ssts(void) { return g_first_ssts; }
+u32 ahci_last_is(void) { return g_last_is; }
+u32 ahci_last_tfd(void) { return g_last_tfd; }
+u32 ahci_last_serr(void) { return g_last_serr; }
 
 int ahci_pci_seen(void)
 {
