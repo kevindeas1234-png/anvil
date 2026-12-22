@@ -17,7 +17,7 @@
  *     or -O2 caches it in a register and the poll never completes.
  *
  * Memory used (identity-mapped physical RAM above 1 MB):
- *   0x00120000  16 KB ring area: descriptors, available ring, used ring
+ *   0x00120000  32 KB ring area: descriptors, available ring, used ring
  *   0x00130000  request header (16 bytes)
  *   0x00131000  read buffer (one sector)
  *   0x00132000  status byte
@@ -36,13 +36,20 @@ extern void put_dec(u32 value);
 extern void put_hex(u32 value);
 
 #define VQ_BASE     0x00120000u
-#define VQ_SPAN     0x00004000u        /* 16 KB, enough for 256 entries */
+#define VQ_SPAN     0x00008000u        /* 32 KB, enough for 1024 entries */
 #define REQ_PHYS    0x00130000u
 #define DATA_PHYS   0x00131000u
 #define STAT_PHYS   0x00132000u
 #define WRBUF_PHYS  0x00133000u
 
-#define QSIZE_MAX   256
+/* Legacy virtio-pci QueueNum is READ-ONLY: the driver must size its rings from
+ * whatever the device advertises, it cannot ask for a smaller ring. QEMU has
+ * shipped 256 as the virtio-blk queue size for years and 1024 in later builds,
+ * so a 256 ceiling silently discarded the disk on newer emulators - the guest
+ * booted, skipped every storage test, and only said "store: no block device".
+ * A 1024-entry ring costs 16 KB of descriptors plus 2 KB available and 8 KB
+ * used, which is why VQ_SPAN is 32 KB. */
+#define QSIZE_MAX   1024
 
 /* legacy virtio-pci register offsets from BAR0 (I/O space) */
 #define REG_FEATURES      0x00
