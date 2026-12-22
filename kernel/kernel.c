@@ -34,6 +34,7 @@ extern void exception_panic(u32 vector, u32 error, u32 eip);
 extern void timer_tick(void);
 extern int virtio_test(void);
 extern int store_selftest(void);
+extern int ahci_test(void);
 extern u32 store_fault_mode(void);
 
 typedef struct {
@@ -1114,6 +1115,12 @@ void kmain(u32 boot_info_addr)
     vga_step(12);
     vga_note("store");
     store_selftest();            /* M10: records on the bare disk, no filesystem */
+
+    /* M30: a disk ANVIL can write to without asking the BIOS. No vga_step here
+     * on purpose - the step numbering is what the panic record reports, and a
+     * driver that is being brought up should not renumber the evidence. */
+    vga_note("ahci");
+    ahci_test();
 
     vga_step(13);
     __asm__ __volatile__("sti");

@@ -1,0 +1,506 @@
+/* ahci.c - M30: a polled AHCI driver.
+ *
+ * The point is not to gain a faster disk. It is to stop asking the BIOS to
+ * write. On this firmware AH=43h (extended write) never returns, and removing
+ * sti did not change that, so the BIOS write path is a dead end that M24 could
+ * not open. AHCI is the way past it: the controller is memory-mapped, the
+ * commands are ours, and nothing about it depends on the firmware's goodwill
+ * once the machine has booted.
+ *
+ * Polled, not interrupt driven. No DMA completion interrupt, no queue depth,
+ * one command at a time on one port. Interrupts add a failure mode that has to
+ * be debugged on metal; polling adds a timeout that can be printed. Until the
+ * driver is trusted, the simpler one is worth more.
+ *
+ * Memory used (identity-mapped physical RAM, 4 MB pages):
+ *   0x00140000  1 KB   command list (must be 1 KB aligned)
+ *   0x00141000  256 B  received FIS area (must be 256 B aligned)
+ *   0x00142000  128 B+ command table (must be 128 B aligned)
+ *   0x00143000  512 B  one sector of data
+ * All of it sits above virtio's areas (0x120000-0x134000) and below the heap
+ * arena at 0x200000.
+ *
+ * Why the PCI helpers are duplicated rather than shared: virtio.c keeps its
+ * own as static. Two copies of six lines is cheaper than refactoring a driver
+ * that is currently passing its tests. When a third driver needs them, they
+ * become pci.c - and that change should be made deliberately, not as a side
+ * effect of this one.
+ */
+
+typedef unsigned char      u8;
+typedef unsigned short     u16;
+typedef unsigned int       u32;
+typedef unsigned long long u64;
+
+#include "evt.h"
+
+extern void print(const char *s);
+extern void put_dec(u32 value);
+extern void put_hex(u32 value);
+
+#define AHCI_CLB   0x00140000u
+#define AHCI_FB    0x00141000u
+#define AHCI_CT    0x00142000u
+#define AHCI_BUF   0x00143000u
+
+#define WRITE_LBA  8192u        /* inside an 8 MiB image, far from the marker */
+
+/* HBA registers, offsets from ABAR */
+#define HBA_CAP    0x00
+#define HBA_GHC    0x04
+#define HBA_IS     0x08
+#define HBA_PI     0x0C
+#define HBA_VS     0x10
+
+#define GHC_AE     0x80000000u  /* AHCI enable */
+#define GHC_HR     0x00000001u  /* HBA reset */
+
+/* port registers, offset from ABAR + 0x100 + port * 0x80 */
+#define P_CLB      0x00
+#define P_CLBU     0x04
+#define P_FB       0x08
+#define P_FBU      0x0C
+#define P_IS       0x10
+#define P_IE       0x14
+#define P_CMD      0x18
+#define P_TFD      0x20
+#define P_SIG      0x24
+#define P_SSTS     0x28
+#define P_SERR     0x30
+#define P_CI       0x38
+
+#define CMD_ST     (1u << 0)    /* start */
+#define CMD_FRE    (1u << 4)    /* FIS receive enable */
+#define CMD_FR     (1u << 14)   /* FIS receive running */
+#define CMD_CR     (1u << 15)   /* command list running */
+
+#define TFD_ERR    0x01
+#define TFD_BSY    0x80
+#define IS_TFES    (1u << 30)   /* task file error */
+
+#define SSTS_DET_MASK 0x0Fu
+#define SSTS_DET_PRESENT 3u
+
+#define ATA_IDENTIFY      0xEC
+#define ATA_READ_DMA_EXT  0x25
+#define ATA_WRITE_DMA_EXT 0x35
+
+static inline u32 mmio_read(u32 base, u32 off)
+{
+    return *(volatile u32 *)(base + off);
+}
+
+static inline void mmio_write(u32 base, u32 off, u32 value)
+{
+    *(volatile u32 *)(base + off) = value;
+}
+
+static inline void outl(u16 port, u32 value)
+{
+    __asm__ __volatile__("outl %0, %1" : : "a"(value), "Nd"(port));
+}
+
+static inline u32 inl(u16 port)
+{
+    u32 value;
+    __asm__ __volatile__("inl %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+
+static u32 pci_read32(u8 bus, u8 slot, u8 func, u8 offset)
+{
+    u32 address = 0x80000000u | ((u32)bus << 16) | ((u32)slot << 11)
+                | ((u32)func << 8) | (offset & 0xFCu);
+    outl(0xCF8, address);
+    return inl(0xCFC);
+}
+
+static void pci_write32(u8 bus, u8 slot, u8 func, u8 offset, u32 value)
+{
+    u32 address = 0x80000000u | ((u32)bus << 16) | ((u32)slot << 11)
+                | ((u32)func << 8) | (offset & 0xFCu);
+    outl(0xCF8, address);
+    outl(0xCFC, value);
+}
+
+/* FNV-1a, same function and same constants as virtio.c, deliberately: the two
+ * drivers read the same image and their hashes are compared with each other. */
+static u32 fnv1a(const u8 *data, u32 length)
+{
+    u32 h = 2166136261u;
+    u32 i;
+    for (i = 0; i < length; i++) {
+        h ^= data[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void zero_bytes(u32 address, u32 length)
+{
+    u32 *p = (u32 *)address;
+    u32 i;
+    for (i = 0; i < (length + 3u) / 4u; i++)
+        p[i] = 0;
+}
+
+static u32 port_base(u32 abar, u32 port)
+{
+    return abar + 0x100u + port * 0x80u;
+}
+
+/* --- one command ------------------------------------------------------- */
+
+/* Issue a single ATA command and return 0 on success, -1 on timeout or error.
+ * `count` is in sectors; `buf` is a physical address, identity-mapped. */
+static int ahci_command(u32 abar, u32 port, u8 command, u64 lba, u16 count,
+                        u32 buf, int is_write)
+{
+    u32 base = port_base(abar, port);
+    u32 *hdr = (u32 *)AHCI_CLB;
+    u8 *fis = (u8 *)AHCI_CT;
+    u32 *prdt = (u32 *)(AHCI_CT + 0x80u);
+    u32 i;
+
+    zero_bytes(AHCI_CLB, 32);
+    zero_bytes(AHCI_CT, 128 + 16);
+
+    /* command header: 5 dwords of FIS, optional write, one PRD entry */
+    hdr[0] = 5u | (is_write ? (1u << 6) : 0u) | (1u << 16);
+    hdr[1] = 0;
+    hdr[2] = AHCI_CT;
+    hdr[3] = 0;
+
+    /* host-to-device register FIS */
+    fis[0] = 0x27;                       /* FIS type: H2D */
+    fis[1] = 0x80;                       /* C=1: this is a command */
+    fis[2] = command;
+    fis[3] = 0;                          /* feature low */
+    fis[4] = (u8)(lba & 0xFF);
+    fis[5] = (u8)((lba >> 8) & 0xFF);
+    fis[6] = (u8)((lba >> 16) & 0xFF);
+    fis[7] = 0x40;                       /* device: LBA mode */
+    fis[8] = (u8)((lba >> 24) & 0xFF);
+    fis[9] = (u8)((lba >> 32) & 0xFF);
+    fis[10] = (u8)((lba >> 40) & 0xFF);
+    fis[11] = 0;                         /* feature high */
+    fis[12] = (u8)(count & 0xFF);
+    fis[13] = (u8)((count >> 8) & 0xFF);
+    fis[14] = 0;
+    fis[15] = 0;
+
+    /* PRD entry: data base address, reserved, byte count - 1 */
+    prdt[0] = buf;
+    prdt[1] = 0;
+    prdt[2] = 0;
+    prdt[3] = (u32)(count * 512u) - 1u;
+
+    /* clear any stale status, then start the command */
+    mmio_write(base, P_IS, 0xFFFFFFFFu);
+    mmio_write(base, P_SERR, 0xFFFFFFFFu);
+    mmio_write(base, P_CI, 1u);
+
+    for (i = 0; i < 40000000u; i++) {
+        u32 ci = mmio_read(base, P_CI);
+        u32 is = mmio_read(base, P_IS);
+        u32 tfd = mmio_read(base, P_TFD);
+        if (ci & 1u)
+            continue;
+        if ((is & IS_TFES) || (tfd & TFD_ERR))
+            return -1;
+        return 0;
+    }
+    return -1;
+}
+
+/* --- bring one port up ------------------------------------------------- */
+
+static int port_start(u32 abar, u32 port)
+{
+    u32 base = port_base(abar, port);
+    u32 i;
+
+    /* stop the port cleanly before reprogramming it */
+    mmio_write(base, P_CMD, mmio_read(base, P_CMD) & ~(CMD_ST | CMD_FRE));
+    for (i = 0; i < 1000000u; i++) {
+        if (!(mmio_read(base, P_CMD) & (CMD_CR | CMD_FR)))
+            break;
+        mmio_write(base, P_CMD, mmio_read(base, P_CMD) & ~(CMD_ST | CMD_FRE));
+    }
+    if (mmio_read(base, P_CMD) & (CMD_CR | CMD_FR))
+        return -1;
+
+    mmio_write(base, P_CLB, AHCI_CLB);
+    mmio_write(base, P_CLBU, 0);
+    mmio_write(base, P_FB, AHCI_FB);
+    mmio_write(base, P_FBU, 0);
+
+    mmio_write(base, P_SERR, 0xFFFFFFFFu);
+    mmio_write(base, P_IS, 0xFFFFFFFFu);
+    mmio_write(base, P_CMD, CMD_FRE | CMD_ST);
+
+    for (i = 0; i < 1000000u; i++) {
+        u32 cmd = mmio_read(base, P_CMD);
+        if ((cmd & CMD_FR) && (cmd & CMD_CR))
+            return 0;
+    }
+    return -1;
+}
+
+/* Copy the model string out of an IDENTIFY DEVICE response: words 27..46,
+ * two characters per word, low byte first. */
+static void identify_model(u32 buf, char *out, u32 out_len)
+{
+    u16 *words = (u16 *)buf;
+    u32 i, at = 0;
+
+    /* ATA string fields are big-endian inside each little-endian word: the
+     * FIRST character is in the HIGH byte. Reading low byte first produced
+     * "EQUMH RADDSI K" for a drive whose label is "QEMU HARDDISK" - the pairs
+     * were reversed, which is the classic ATA byte-swap mistake. */
+    for (i = 27; i <= 46 && at + 1 < out_len; i++) {
+        out[at++] = (char)((words[i] >> 8) & 0xFF);
+        out[at++] = (char)(words[i] & 0xFF);
+    }
+    out[at] = '\0';
+
+    /* the field is space padded; trim the end */
+    while (at > 0 && (out[at - 1] == ' ' || out[at - 1] == '\0'))
+        out[--at] = '\0';
+}
+
+/* --- the selftest ------------------------------------------------------ */
+
+int ahci_test(void)
+{
+    u8 bus, slot, func;
+    u8 found_bus = 0, found_slot = 0, found_func = 0;
+    int found = 0;
+    u32 abar, cap, pi, command_reg, port;
+    u8 *buf = (u8 *)AHCI_BUF;
+    char model[44];
+
+    /* 1. find the controller: class 01 (mass storage), subclass 06 (SATA),
+     *    programming interface 01 (AHCI) */
+    for (bus = 0; bus < 255 && !found; bus++) {
+        for (slot = 0; slot < 32 && !found; slot++) {
+            for (func = 0; func < 8 && !found; func++) {
+                u32 id = pci_read32(bus, slot, func, 0x00);
+                u32 cfg08, base, sub, pif;
+                if ((id & 0xFFFF) == 0xFFFF)
+                    continue;
+                /* Register 0x08 layout is [31:24] base class, [23:16] subclass,
+                 * [15:8] programming interface. An earlier version shifted the
+                 * whole register by 24 and compared the result with 0x010601,
+                 * which is 0x01 after the shift - so it could never match and
+                 * the driver reported "no controller found" on a machine that
+                 * had one. Compare the three fields, not the packed value. */
+                cfg08 = pci_read32(bus, slot, func, 0x08);
+                base = (cfg08 >> 24) & 0xFFu;
+                sub  = (cfg08 >> 16) & 0xFFu;
+                pif  = (cfg08 >> 8) & 0xFFu;
+                if (base == 0x01u && sub == 0x06u && pif == 0x01u) {
+                    found = 1;
+                    found_bus = bus;
+                    found_slot = slot;
+                    found_func = func;
+                }
+            }
+        }
+    }
+
+    if (!found) {
+        print("ahci: no controller found\r\n");
+        return -1;
+    }
+
+    print("ahci: controller at ");
+    put_dec(found_bus);
+    print(":");
+    put_dec(found_slot);
+    print(".");
+    put_dec(found_func);
+    print("\r\n");
+
+    /* 2. memory space + bus master, then the ABAR from BAR5 */
+    command_reg = pci_read32(found_bus, found_slot, found_func, 0x04) & 0xFFFF;
+    pci_write32(found_bus, found_slot, found_func, 0x04, command_reg | 0x0006u);
+
+    abar = pci_read32(found_bus, found_slot, found_func, 0x24) & 0xFFFFFFF0u;
+    print("ahci: abar=0x");
+    put_hex(abar);
+    print("\r\n");
+    if (abar == 0) {
+        print("ahci: abar is zero\r\n");
+        return -1;
+    }
+
+    evt_begin("ahci.controller");
+    evt_u32("bus", found_bus);
+    evt_u32("slot", found_slot);
+    evt_hex32("abar", abar);
+    evt_end();
+
+    /* 3. enable AHCI and take the HBA out of reset */
+    mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_AE);
+    mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_HR);
+    {
+        u32 i;
+        for (i = 0; i < 1000000u; i++)
+            if (!(mmio_read(abar, HBA_GHC) & GHC_HR))
+                break;
+    }
+    mmio_write(abar, HBA_GHC, mmio_read(abar, HBA_GHC) | GHC_AE);
+
+    cap = mmio_read(abar, HBA_CAP);
+    pi = mmio_read(abar, HBA_PI);
+    print("ahci: cap=0x");
+    put_hex(cap);
+    print(" ports=0x");
+    put_hex(pi);
+    print("\r\n");
+
+    /* 4. first implemented port with a drive actually on it */
+    for (port = 0; port < 32; port++) {
+        u32 base, ssts, sig;
+        if (!(pi & (1u << port)))
+            continue;
+        base = port_base(abar, port);
+        ssts = mmio_read(base, P_SSTS);
+        sig = mmio_read(base, P_SIG);
+
+        /* Print every implemented port, not only the ones that look present.
+         * When this driver first ran, the port carrying the drive reported
+         * sig=0xffffffff yet accepted IDENTIFY. Printing the neighbouring ports
+         * is what turned that from a mystery into a reading. */
+        print("ahci: probe port ");
+        put_dec(port);
+        print(" ssts=0x");
+        put_hex(ssts);
+        print(" sig=0x");
+        put_hex(sig);
+        print(" tfd=0x");
+        put_hex(mmio_read(base, P_TFD));
+        print("\r\n");
+
+        if ((ssts & SSTS_DET_MASK) != SSTS_DET_PRESENT)
+            continue;
+        print("ahci: port ");
+        put_dec(port);
+        print(" present sig=0x");
+        put_hex(sig);
+        print("\r\n");
+
+        if (port_start(abar, port) != 0) {
+            print("ahci: port did not start\r\n");
+            continue;
+        }
+
+        /* Read the signature AGAIN, now that the port is running. The value
+         * taken before the start is not the drive's signature: on this
+         * controller it read 0xffffffff, all ones, on the very port that then
+         * accepted an IDENTIFY. Recording the pre-start value would have put a
+         * misleading number in the evidence and left it there. */
+        sig = mmio_read(base, P_SIG);
+        print("ahci: after start sig=0x");
+        put_hex(sig);
+        print(" tfd=0x");
+        put_hex(mmio_read(base, P_TFD));
+        print("\r\n");
+
+        evt_begin("ahci.port");
+        evt_u32("port", port);
+        evt_hex32("sig", sig);
+        evt_end();
+
+        /* 5. IDENTIFY DEVICE */
+        zero_bytes(AHCI_BUF, 512);
+        if (ahci_command(abar, port, ATA_IDENTIFY, 0, 0, AHCI_BUF, 0) != 0) {
+            print("ahci: identify failed\r\n");
+            continue;
+        }
+        identify_model(AHCI_BUF, model, sizeof(model));
+        print("ahci: model=\"");
+        print(model);
+        print("\"\r\n");
+
+        /* The record grammar is key=value separated by spaces, so a model with
+         * spaces in it breaks the parser: verify.py rejected the line outright.
+         * Print the readable name, record an unambiguous one. */
+        {
+            char rec[44];
+            u32 k;
+            for (k = 0; model[k] && k < sizeof(rec) - 1; k++)
+                rec[k] = (model[k] == ' ') ? '_' : model[k];
+            rec[k] = '\0';
+            evt_begin("ahci.identify");
+            evt_str("model", rec);
+            evt_end();
+        }
+
+        /* 6. read sector 0 - the same image virtio reads, so the two hashes
+         *    can be compared against each other, not just against the host. */
+        zero_bytes(AHCI_BUF, 512);
+        if (ahci_command(abar, port, ATA_READ_DMA_EXT, 0, 1, AHCI_BUF, 0) != 0) {
+            print("ahci: read failed\r\n");
+            continue;
+        }
+        print("ahci: sector0 fnv=0x");
+        put_hex(fnv1a(buf, 512));
+        print("\r\n");
+
+        evt_begin("ahci.read");
+        evt_u32("lba", 0);
+        evt_hex32("hash", fnv1a(buf, 512));
+        evt_end();
+
+        /* 7. write a known pattern to a scratch LBA, read it back, compare.
+         *    This is the operation the BIOS path could not do: AH=43h never
+         *    returned, and until now ANVIL could not write a sector on metal
+         *    at all. QEMU runs with -snapshot, so the image is untouched. */
+        {
+            u32 i;
+            u32 hash_before, hash_after;
+            for (i = 0; i < 512; i++)
+                buf[i] = (u8)(i * 31u + 7u);
+            hash_before = fnv1a(buf, 512);
+
+            if (ahci_command(abar, port, ATA_WRITE_DMA_EXT, WRITE_LBA, 1,
+                             AHCI_BUF, 1) != 0) {
+                print("ahci: write failed\r\n");
+                evt_begin("ahci.write");
+                evt_u32("lba", WRITE_LBA);
+                evt_hex32("hash", hash_before);
+                evt_end();
+                continue;
+            }
+
+            zero_bytes(AHCI_BUF, 512);
+            if (ahci_command(abar, port, ATA_READ_DMA_EXT, WRITE_LBA, 1,
+                             AHCI_BUF, 0) != 0) {
+                print("ahci: readback failed\r\n");
+                continue;
+            }
+            hash_after = fnv1a(buf, 512);
+
+            print("ahci: write lba ");
+            put_dec(WRITE_LBA);
+            print(" fnv=0x");
+            put_hex(hash_before);
+            print(" readback=0x");
+            put_hex(hash_after);
+            print(hash_before == hash_after ? " roundtrip ok\r\n"
+                                           : " roundtrip MISMATCH\r\n");
+
+            evt_begin("ahci.write");
+            evt_u32("lba", WRITE_LBA);
+            evt_hex32("hash", hash_after);
+            evt_end();
+        }
+
+        return 0;   /* one port is enough to prove the path */
+    }
+
+    print("ahci: no port with a drive attached\r\n");
+    return -1;
+}

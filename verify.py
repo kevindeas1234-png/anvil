@@ -78,6 +78,13 @@ M9_MARKERS = (
     "virtio: sector2048 fnv=",
 )
 
+M30_MARKERS = (
+    "ahci: controller at",
+    "ahci: port ",
+    "ahci: sector0 fnv=",
+    "ahci: write lba ",
+)
+
 M10_MARKERS = (
     "store: formatted ",
     "store: appended 64, count=64",
@@ -191,6 +198,14 @@ EVT_FIELDS = {
     "store.region": ("hash",),
     "store.super":  ("hash",),
     "store.replay": ("identical",),
+    # M30: the AHCI path. Registered here at the same time as the emitter, because
+    # the harness refusing an unknown id is what stops the kernel inventing
+    # evidence nobody was told about.
+    "ahci.controller": ("bus", "slot", "abar"),
+    "ahci.port":       ("port", "sig"),
+    "ahci.identify":   ("model",),
+    "ahci.read":       ("lba", "hash"),
+    "ahci.write":      ("lba", "hash"),
     "panic":        ("vector", "eip", "err", "step"),
     "tick":         ("n",),
     "irq":          ("n",),   # unexpected hardware IRQ; never seen in QEMU
@@ -362,7 +377,13 @@ def check(path: str, require_lba: bool = False,
     if reached:
         print(f"  last stage marker: {reached[-1]!r}")
 
-    if "store: replay identical" in text:
+    # Order matters: this ladder returns the FIRST match, so the highest
+    # milestone must be tested first. A run that reached AHCI also contains every
+    # earlier marker, and testing those first would grade it as M10 and skip the
+    # M30 checks entirely - a green result that proved less than it appeared to.
+    if "ahci: controller at" in text:
+        milestone = 30
+    elif "store: replay identical" in text:
         milestone = 10
     elif "virtio: sector2048 fnv=" in text:
         milestone = 9
@@ -604,6 +625,68 @@ def check(path: str, require_lba: bool = False,
                 ok = ok and same_lba
             else:
                 print("  [FAIL] no sector-2048 hash to check")
+                ok = False
+
+        # --- M30: AHCI, held to the same numeric standard as virtio ---------
+        if milestone >= 30:
+            require(M30_MARKERS)
+
+            # Two independent drivers read the same bytes. If their hashes agree
+            # with each other AND with the host's expectation, three separate
+            # things have to be wrong before a pass can be false.
+            image_ah = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    "images", "ahcitest.img")
+            match_ah = re.search(r"ahci: sector0 fnv=0x([0-9a-fA-F]{8})", text)
+            match_v0 = re.search(r"virtio: sector0 fnv=0x([0-9a-fA-F]{8})", text)
+            if not match_ah:
+                print("  [FAIL] no AHCI sector-0 hash in the log")
+                ok = False
+            elif os.path.isfile(image_ah):
+                with open(image_ah, "rb") as handle:
+                    expected_ah = fnv1a32(handle.read(512))
+                got_ah = int(match_ah.group(1), 16)
+                same_ah = got_ah == expected_ah
+                print(f"  [{'PASS' if same_ah else 'FAIL'}] ahci sector0 0x{got_ah:08x} "
+                      f"(host expects 0x{expected_ah:08x})")
+                ok = ok and same_ah
+                if match_v0:
+                    agree = int(match_v0.group(1), 16) == got_ah
+                    print(f"  [{'PASS' if agree else 'FAIL'}] virtio and ahci agree on "
+                          f"sector 0: two drivers, the same bytes")
+                    ok = ok and agree
+            else:
+                print("  [WARN] ahcitest.img missing - AHCI hash not cross-checked")
+
+            # The write path. This is the operation the BIOS could not do:
+            # AH=43h never returned, so a verified write on metal is the point
+            # of the whole driver.
+            pattern_ah = bytes((i * 31 + 7) & 0xFF for i in range(512))
+            expected_w = fnv1a32(pattern_ah)
+            match_w = re.search(
+                r"ahci: write lba \d+ fnv=0x([0-9a-fA-F]{8}) readback=0x([0-9a-fA-F]{8})",
+                text)
+            if not match_w:
+                print("  [FAIL] no AHCI write/readback line in the log")
+                ok = False
+            else:
+                written = int(match_w.group(1), 16)
+                readback = int(match_w.group(2), 16)
+                same_w = written == expected_w and readback == expected_w
+                print(f"  [{'PASS' if same_w else 'FAIL'}] ahci write/readback "
+                      f"0x{written:08x}/0x{readback:08x} "
+                      f"(host expects 0x{expected_w:08x})")
+                ok = ok and same_w
+
+            # The model, from IDENTIFY DEVICE, must be a real string and must not
+            # carry a space: the record grammar is space separated.
+            model_match = re.search(r"ahci: model=\"([^\"]*)\"", text)
+            record_match = re.search(r"evt id=ahci\.identify .*?model=(\S+)", text)
+            if model_match and model_match.group(1).strip() and record_match:
+                print(f"  [PASS] ahci identify model {model_match.group(1).strip()!r} "
+                      f"(record: {record_match.group(1)})")
+            else:
+                print(f"  [FAIL] ahci identify model missing or unparseable: "
+                      f"{model_match.group(1) if model_match else None!r}")
                 ok = False
 
         ok = check_records(text, store_expectations() if milestone >= 10 else None) and ok

@@ -88,13 +88,15 @@ say "4/6 compiling C"
 "$ZIG" cc $CCFLAGS kernel/kernel.c -o build/kernel.o || die "kernel.c failed"
 "$ZIG" cc $CCFLAGS kernel/virtio.c -o build/virtio.o || die "virtio.c failed"
 "$ZIG" cc $CCFLAGS kernel/store.c -o build/store.o || die "store.c failed"
+"$ZIG" cc $CCFLAGS kernel/ahci.c -o build/ahci.o || die "ahci.c failed"
 say "5/6 linking at 0x10000"
 "$ZIG" cc -target x86-freestanding -nostdlib -Wl,-T,"$ROOT/kernel/linker.ld" \
     -o build/kernel.elf build/entry.o build/isr.o build/bios.o build/kernel.o \
-    build/virtio.o build/store.o || die "link failed"
+    build/virtio.o build/store.o build/ahci.o || die "link failed"
 say "6/6 flattening and packaging"
 "$ZIG" objcopy -O binary build/kernel.elf build/kernel.bin || die "objcopy failed"
 "$PY" tools/mkdisk.py images/testdisk.img >/dev/null || die "mkdisk failed"
+"$PY" tools/mkdisk.py images/ahcitest.img >/dev/null || die "mkdisk failed (ahci)"
 "$PY" tools/mkimage.py build/boot.bin build/kernel.bin images/anvil.img \
     || die "mkimage failed (kernel too large?)"
 say "built images/anvil.img"
@@ -104,8 +106,14 @@ say "built images/anvil.img"
 # "file:" prefix is not translated for a native Windows binary, and relative
 # paths are correct on every platform.
 say "booting (snapshot, no NIC, no display, 256 MB)"
+# Two controllers, two disks, one image generator: virtio and AHCI read the
+# same bytes, so their hashes can be compared with each other and not only with
+# the host's expectation.
 set -- -drive format=raw,if=floppy,file=images/anvil.img \
        -drive file=images/testdisk.img,format=raw,if=virtio \
+       -device ich9-ahci,id=ahci \
+       -drive file=images/ahcitest.img,format=raw,if=none,id=ahcdisk \
+       -device ide-hd,drive=ahcdisk,bus=ahci.0 \
        -snapshot -nic none -display none -serial "file:$LOG_REL" \
        -device isa-debug-exit,iobase=0x501,iosize=0x04 -m 256 -no-reboot
 

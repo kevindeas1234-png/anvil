@@ -5,6 +5,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **M30 - a polled AHCI driver, so ANVIL can write to a disk without the BIOS.** M24 established that
+  this firmware never returns from `AH=43h` (extended write) and that removing `sti` did not change it.
+  The answer is not to fix the BIOS but to stop asking it: the controller is memory-mapped and the
+  commands are ours. `kernel/ahci.c` finds the controller by PCI class, brings up the first port with a
+  drive, and issues `IDENTIFY DEVICE`, `READ DMA EXT` and `WRITE DMA EXT` one at a time with no
+  interrupts. Polling over interrupt driven on purpose: a timeout can be printed, a missing IRQ cannot.
+  The test image comes from the same generator virtio's disk does, so **two independent drivers read the
+  same bytes** - sector 0 hashes to `0x206ce5e2` from both, and `verify.py` requires that agreement in
+  addition to the host's own expectation. A verified write at LBA 8192 roundtrips to `0x4ae4d5c5`.
+  Identical on Windows/QEMU 11.1 and Debian/QEMU 10.0.13. Kernel 35,764 of 49,152 bytes.
+- Five findings from the driver's first hour, all recorded in `SYMPTOMS.md` rows 41-45: PCI class is
+  three fields not one; ATA strings are big-endian inside each word; a record grammar that is
+  space-separated cannot carry free text; the milestone ladder must test the highest milestone first;
+  and `PxSIG` is meaningless until the port is started.
+
 ### Fixed
 - **The kernel took a general protection fault on real hardware at `sti`.** Only vector 0x20 had an
   IDT gate - a bet that nothing but the timer would ever fire. Real hardware collects on that bet: the

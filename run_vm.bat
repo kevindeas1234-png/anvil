@@ -44,7 +44,9 @@ rem file open, so the next run would append to it and confuse the results.
 taskkill /IM qemu-system-x86_64.exe /F >nul 2>nul
 
 rem Start the guest detached, so a hung kernel cannot hold this window open.
-start "" /b "%QEMU%" -drive format=raw,if=floppy,file="%OSROOT%images\anvil.img" -drive file="%OSROOT%images\testdisk.img",format=raw,if=virtio -snapshot -nic none -display none -serial "file:%LOG%" -device isa-debug-exit,iobase=0x501,iosize=0x04 -m 256 -no-reboot
+rem Two controllers, two disks, one image generator: virtio and AHCI read the
+rem same bytes, so their hashes are compared with each other as well as the host's.
+start "" /b "%QEMU%" -drive format=raw,if=floppy,file="%OSROOT%images\anvil.img" -drive file="%OSROOT%images\testdisk.img",format=raw,if=virtio -device ich9-ahci,id=ahci -drive file="%OSROOT%images\ahcitest.img",format=raw,if=none,id=ahcdisk -device ide-hd,drive=ahcdisk,bus=ahci.0 -snapshot -nic none -display none -serial "file:%LOG%" -device isa-debug-exit,iobase=0x501,iosize=0x04 -m 256 -no-reboot
 
 rem Watchdog: a hung kernel must not block the test run, so there is a cap - but
 rem it is 45 seconds, not 8. The guest exits by itself in about five on an idle
