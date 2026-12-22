@@ -65,13 +65,17 @@ echo [AOS] 4c/6 compiling store.c
 echo [AOS] 4d/6 compiling ahci.c (M30)
 "%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 -c "%OSROOT%kernel\ahci.c" -o "%OSROOT%build\ahci.o"
 echo [AOS] ahci exit=%errorlevel%
+if errorlevel 1 goto fail
+echo [AOS] 4e/6 compiling block.c (dispatcher)
+"%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 -c "%OSROOT%kernel\block.c" -o "%OSROOT%build\block.o"
+echo [AOS] block exit=%errorlevel%
 if errorlevel 1 goto failed
 echo [AOS] compile store exit=0
 echo [AOS] compile virtio exit=%errorlevel%
 if errorlevel 1 goto fail
 
 echo [AOS] 5/6 linking ELF at 0x10000
-"%ZIG%" cc -target x86-freestanding -nostdlib -Wl,-T,"%OSROOT%kernel\linker.ld" -o "%OSROOT%build\kernel.elf" "%OSROOT%build\entry.o" "%OSROOT%build\isr.o" "%OSROOT%build\bios.o" "%OSROOT%build\kernel.o" "%OSROOT%build\virtio.o" "%OSROOT%build\store.o" "%OSROOT%build\ahci.o"
+"%ZIG%" cc -target x86-freestanding -nostdlib -Wl,-T,"%OSROOT%kernel\linker.ld" -o "%OSROOT%build\kernel.elf" "%OSROOT%build\entry.o" "%OSROOT%build\isr.o" "%OSROOT%build\bios.o" "%OSROOT%build\kernel.o" "%OSROOT%build\virtio.o" "%OSROOT%build\store.o" "%OSROOT%build\ahci.o" "%OSROOT%build\block.o"
 echo [AOS] link exit=%errorlevel%
 if errorlevel 1 goto fail
 

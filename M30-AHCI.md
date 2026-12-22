@@ -76,10 +76,43 @@ reasoning about intent. All five are rows in `SYMPTOMS.md`.
    misleading evidence in the log and left it there. The signature is now read again after the start,
    where it reads `0x00000101`: a SATA drive.
 
+## The block layer, and why the store now uses AHCI
+
+`store.c` called `blk_*` functions that lived inside `virtio.c`. That meant "ANVIL persists" was welded
+to a device that only exists inside QEMU: on metal there was nothing to call. `kernel/block.c` now owns
+those names and chooses a driver once, at the first call, printing what it chose:
+
+```
+block: ahci, serial QM00005 sectors=16384
+```
+
+virtio's exports became `virtio_*`, AHCI gained `ahci_present/capacity/read/write/write_run`, and the
+store was not modified at all. That is the point of the layer: the store should not be able to tell
+which driver it is talking to, and if it can, the abstraction is in the wrong place.
+
+AHCI is preferred when both are present. In an emulator that has both, that means the code under test
+is the code that will run on metal.
+
+### The equivalence test
+
+`AOS_NO_AHCI=1` omits the AHCI controller entirely, forcing the block layer onto virtio. Two runs, one
+machine, and the store's own hashes must be identical - four values that would each have to collide
+for the test to be fooled:
+
+| | driver | rec0 | rec63 | superblock | region |
+|---|---|---|---|---|---|
+| A | ahci, serial QM00005 | 0x23f9753d | 0x2976596b | 0x661fc21c | 0x50370dfe |
+| B | virtio (emulator only) | 0x23f9753d | 0x2976596b | 0x661fc21c | 0x50370dfe |
+
+Run on Windows/QEMU 11.1 and Debian/QEMU 10.0.13 as well: four passes, two drivers, identical bytes.
+`verify.py` now prints which driver was chosen and requires the reported capacity to match the medium's
+real size (16,384 sectors for the 8 MiB image).
+
 ## What is still not true
 
-* This does not yet replace the BIOS path in the *log area*; `store.c` still writes through virtio.
-  The next step is to point the record store at AHCI and retire the BIOS write entirely.
+* **The store runs on AHCI, but only in an emulator.** Emulated AHCI on two hosts is a weaker claim
+  than the rest of the kernel makes, and the two-boot test on metal has not been run. Until boot 2 can
+  find what boot 1 wrote, "ANVIL persists on metal" is still false.
 * One port, one command, no queuing, no error recovery beyond reporting the task-file error bit.
 * Not tested on metal. It has run on two emulated AHCI controllers, which is a weaker claim than the
   kernel's other milestones make.

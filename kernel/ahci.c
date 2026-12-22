@@ -81,6 +81,16 @@ extern void put_hex(u32 value);
 #define SSTS_DET_MASK 0x0Fu
 #define SSTS_DET_PRESENT 3u
 
+/* What the self-test discovered, kept so the block layer can use the same port
+ * afterwards. The self-test is what brings the device up; these are its
+ * findings, not a second discovery path that could disagree with it. */
+static int  g_ready;
+static u32  g_abar;
+static u32  g_port;
+static u64  g_capacity;
+static char g_serial[24];
+static char g_model[44];
+
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
 #define ATA_WRITE_DMA_EXT 0x35
@@ -420,6 +430,37 @@ int ahci_test(void)
             continue;
         }
         identify_model(AHCI_BUF, model, sizeof(model));
+        {
+            u16 *words = (u16 *)AHCI_BUF;
+            u64 lba48 = ((u64)words[100]) | ((u64)words[101] << 16)
+                      | ((u64)words[102] << 32) | ((u64)words[103] << 48);
+            u32 k;
+
+            g_capacity = lba48 ? lba48
+                               : ((u64)words[60] | ((u64)words[61] << 16));
+
+            /* serial: words 10..19, big-endian inside each word, space padded */
+            for (k = 0; k < 20; k++) {
+                u16 w = words[10 + (k >> 1)];
+                char c = (char)((k & 1) ? (w & 0xFF) : ((w >> 8) & 0xFF));
+                g_serial[k] = (c == ' ') ? '\0' : c;
+                if (c == ' ') break;
+            }
+            g_serial[20] = '\0';
+            g_serial[21] = '\0';
+            g_serial[22] = '\0';
+            g_serial[23] = '\0';
+
+            for (k = 0; model[k] && k < sizeof(g_model) - 1; k++)
+                g_model[k] = model[k];
+            g_model[k] = '\0';
+
+            print("ahci: sectors=");
+            put_dec((u32)g_capacity);
+            print(" serial=");
+            print(g_serial);
+            print("\r\n");
+        }
         print("ahci: model=\"");
         print(model);
         print("\"\r\n");
@@ -498,9 +539,76 @@ int ahci_test(void)
             evt_end();
         }
 
+        /* Hand the port to the block layer. Everything above proved the path
+         * works; from here the store can use it as its disk. */
+        g_abar = abar;
+        g_port = port;
+        g_ready = 1;
         return 0;   /* one port is enough to prove the path */
     }
 
     print("ahci: no port with a drive attached\r\n");
     return -1;
+}
+
+/* --- the block layer's view of this driver ------------------------------ */
+
+int ahci_present(void)
+{
+    return g_ready;
+}
+
+u64 ahci_capacity_sectors(void)
+{
+    return g_capacity;
+}
+
+const char *ahci_serial(void)
+{
+    return g_serial;
+}
+
+const char *ahci_model(void)
+{
+    return g_model;
+}
+
+int ahci_read_sector(u64 lba, void *buffer)
+{
+    if (!g_ready || lba >= g_capacity)
+        return -1;
+    return ahci_command(g_abar, g_port, ATA_READ_DMA_EXT, lba, 1, (u32)buffer, 0);
+}
+
+int ahci_write_sector(u64 lba, const void *buffer)
+{
+    if (!g_ready || lba >= g_capacity)
+        return -1;
+    return ahci_command(g_abar, g_port, ATA_WRITE_DMA_EXT, lba, 1, (u32)buffer, 1);
+}
+
+/* Several sectors, issued one command at a time.
+ *
+ * One command per sector is slower than a single PRDT listing the whole run,
+ * and that is a deliberate first choice: it reuses exactly the command path the
+ * self-test has already proved, rather than adding a second way to move data
+ * that would need its own proof. The cost is measured and printed, not assumed -
+ * when the numbers justify it, this becomes one PRDT and the numbers will show
+ * the difference. */
+int ahci_write_run(u64 lba, const void *buffer, u32 sectors)
+{
+    u32 i;
+    const u8 *src = (const u8 *)buffer;
+
+    if (!g_ready || sectors == 0 || sectors > 128)
+        return -1;
+    if (lba + (u64)sectors > g_capacity)
+        return -1;
+
+    for (i = 0; i < sectors; i++) {
+        if (ahci_command(g_abar, g_port, ATA_WRITE_DMA_EXT, lba + i, 1,
+                         (u32)(src + i * 512u), 1) != 0)
+            return -1;
+    }
+    return 0;
 }

@@ -689,6 +689,38 @@ def check(path: str, require_lba: bool = False,
                       f"{model_match.group(1) if model_match else None!r}")
                 ok = False
 
+        # The block layer's choice, checked in EVERY run that has a disk.
+        #
+        # This sits outside the M30 gate deliberately. An AHCI-omitted run has no
+        # M30 markers, so gating it there meant the one run that exists to test
+        # the driver choice was the one run where the choice went unchecked - and
+        # it passed green. "The store passed" is not the same claim as "the store
+        # passed on the driver that will exist on metal".
+        if "store: formatted" in text:
+            block_ahci = re.search(r"block: ahci, serial (\S+) sectors=(\d+)", text)
+            block_virtio = re.search(r"block: virtio, sectors=(\d+)", text)
+            sector_count = None
+            if block_ahci:
+                sector_count = int(block_ahci.group(2))
+                print(f"  [PASS] block layer chose ahci, serial {block_ahci.group(1)}, "
+                      f"{sector_count} sectors")
+            elif block_virtio:
+                sector_count = int(block_virtio.group(1))
+                print(f"  [PASS] block layer chose virtio ({sector_count} sectors) "
+                      f"- emulator only, not a metal driver")
+            else:
+                print("  [FAIL] the block layer never said which driver it used")
+                ok = False
+
+            image_any = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "images", "ahcitest.img")
+            if sector_count is not None and os.path.isfile(image_any):
+                real = os.path.getsize(image_any) // 512
+                same_cap = sector_count == real
+                print(f"  [{'PASS' if same_cap else 'FAIL'}] block capacity {sector_count} "
+                      f"sectors (host expects {real})")
+                ok = ok and same_cap
+
         ok = check_records(text, store_expectations() if milestone >= 10 else None) and ok
 
         # Invariant 14: a skipped check prints SKIP and is counted. Every storage

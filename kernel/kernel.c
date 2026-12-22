@@ -1112,15 +1112,20 @@ void kmain(u32 boot_info_addr)
     vga_step(11);
     vga_note("virtio");
     virtio_test();               /* read sector 0 and hash it */
+    /* M30 runs BEFORE the store: the block layer chooses a driver at its first
+     * call, so the device has to be up before anything asks for a disk. Doing
+     * this the other way round made ANVIL pick virtio in an emulator that also
+     * had AHCI - the test passed while exercising the driver that will not
+     * exist on metal.
+     *
+     * No vga_step here on purpose - the step numbering is what the panic record
+     * reports, and a driver being brought up should not renumber the evidence. */
+    vga_note("ahci");
+    ahci_test();
+
     vga_step(12);
     vga_note("store");
     store_selftest();            /* M10: records on the bare disk, no filesystem */
-
-    /* M30: a disk ANVIL can write to without asking the BIOS. No vga_step here
-     * on purpose - the step numbering is what the panic record reports, and a
-     * driver that is being brought up should not renumber the evidence. */
-    vga_note("ahci");
-    ahci_test();
 
     vga_step(13);
     __asm__ __volatile__("sti");

@@ -89,10 +89,11 @@ say "4/6 compiling C"
 "$ZIG" cc $CCFLAGS kernel/virtio.c -o build/virtio.o || die "virtio.c failed"
 "$ZIG" cc $CCFLAGS kernel/store.c -o build/store.o || die "store.c failed"
 "$ZIG" cc $CCFLAGS kernel/ahci.c -o build/ahci.o || die "ahci.c failed"
+"$ZIG" cc $CCFLAGS kernel/block.c -o build/block.o || die "block.c failed"
 say "5/6 linking at 0x10000"
 "$ZIG" cc -target x86-freestanding -nostdlib -Wl,-T,"$ROOT/kernel/linker.ld" \
     -o build/kernel.elf build/entry.o build/isr.o build/bios.o build/kernel.o \
-    build/virtio.o build/store.o build/ahci.o || die "link failed"
+    build/virtio.o build/store.o build/ahci.o build/block.o || die "link failed"
 say "6/6 flattening and packaging"
 "$ZIG" objcopy -O binary build/kernel.elf build/kernel.bin || die "objcopy failed"
 "$PY" tools/mkdisk.py images/testdisk.img >/dev/null || die "mkdisk failed"
@@ -109,11 +110,20 @@ say "booting (snapshot, no NIC, no display, 256 MB)"
 # Two controllers, two disks, one image generator: virtio and AHCI read the
 # same bytes, so their hashes can be compared with each other and not only with
 # the host's expectation.
+# AOS_NO_AHCI=1 omits the AHCI controller entirely, which forces the block
+# layer onto virtio. That switch is the equivalence test: the store's hashes
+# must be identical whichever driver it ends up talking to.
+if [ "${AOS_NO_AHCI:-0}" = "1" ]; then
+    say "AHCI omitted (AOS_NO_AHCI=1): the block layer must fall back to virtio"
+    AHCI_ARGS=""
+else
+    AHCI_ARGS="-device ich9-ahci,id=ahci -drive file=images/ahcitest.img,format=raw,if=none,id=ahcdisk -device ide-hd,drive=ahcdisk,bus=ahci.0"
+fi
+
+# shellcheck disable=SC2086
 set -- -drive format=raw,if=floppy,file=images/anvil.img \
        -drive file=images/testdisk.img,format=raw,if=virtio \
-       -device ich9-ahci,id=ahci \
-       -drive file=images/ahcitest.img,format=raw,if=none,id=ahcdisk \
-       -device ide-hd,drive=ahcdisk,bus=ahci.0 \
+       $AHCI_ARGS \
        -snapshot -nic none -display none -serial "file:$LOG_REL" \
        -device isa-debug-exit,iobase=0x501,iosize=0x04 -m 256 -no-reboot
 

@@ -461,29 +461,33 @@ found:
     return 0;
 }
 
-/* --- public block API ---------------------------------------------------
+/* --- this driver's block API --------------------------------------------
  * One sector at a time. Buffers must be identity-mapped physical memory,
  * which everything in .bss and the heap is. Kept deliberately thin: all the
  * difficulty lives in blk_request above.
+ *
+ * These were called blk_* until M30. They are virtio_* now because block.c
+ * owns the blk_* names and chooses between this driver and AHCI - the store
+ * should not be able to tell which one it is talking to.
  */
-int blk_present(void)
+int virtio_present(void)
 {
     return g_ready;
 }
 
-u64 blk_capacity_sectors(void)
+u64 virtio_capacity_sectors(void)
 {
     return g_capacity;
 }
 
-int blk_read_sector(u64 lba, void *buffer)
+int virtio_read_sector(u64 lba, void *buffer)
 {
     if (!g_ready) return -1;
     if (lba >= g_capacity) return -1;
     return blk_request(&g_vring, VIRTIO_BLK_T_IN, lba, (u32)buffer, 512);
 }
 
-int blk_write_sector(u64 lba, const void *buffer)
+int virtio_write_sector(u64 lba, const void *buffer)
 {
     if (!g_ready) return -1;
     if (lba >= g_capacity) return -1;
@@ -492,7 +496,7 @@ int blk_write_sector(u64 lba, const void *buffer)
 /* Several consecutive sectors in one request, so that a caller can trade
  * request count against request size. Bounded to keep one request inside a
  * single 64 KB window. */
-int blk_write_run(u64 lba, const void *buffer, u32 sectors)
+int virtio_write_run(u64 lba, const void *buffer, u32 sectors)
 {
     if (!g_ready) return -1;
     if (sectors == 0 || sectors > 128) return -1;

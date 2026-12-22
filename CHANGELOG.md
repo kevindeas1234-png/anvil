@@ -5,6 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **A block layer, so the store can run on a metal driver.** `store.c` called `blk_*` functions that
+  lived in `virtio.c`, which made "ANVIL persists" depend on a device that exists only inside QEMU.
+  `kernel/block.c` now owns those names, picks a driver at the first call, and prints the choice:
+  `block: ahci, serial QM00005 sectors=16384`. virtio's exports became `virtio_*`; AHCI gained
+  capacity, serial and the read/write entry points. The store itself was not touched - if a caller can
+  tell which driver it has, the abstraction is in the wrong place.
+- **The equivalence test.** `AOS_NO_AHCI=1` removes the AHCI controller, forcing virtio. Both paths
+  produce identical store hashes: rec0 `0x23f9753d`, rec63 `0x2976596b`, superblock `0x661fc21c`,
+  region `0x50370dfe`. Four passes: two hosts, two drivers. `verify.py` now names the driver that was
+  chosen and requires the reported capacity to match the medium's real size.
+
 ### Added
 - **M30 - a polled AHCI driver, so ANVIL can write to a disk without the BIOS.** M24 established that
   this firmware never returns from `AH=43h` (extended write) and that removing `sti` did not change it.
