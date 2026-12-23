@@ -61,9 +61,11 @@ def read_counters():
     def counter(name):
         text = run("nft list counter inet anvil %s 2>/dev/null" % name)
         m = _re.search(r"packets\s+(\d+)", text)
-        return int(m.group(1)) if m else 0
+        return int(m.group(1)) if m else None
 
-    return counter("doors"), counter("noise")
+    doors, noise = counter("doors"), counter("noise")
+    present = doors is not None
+    return (doors or 0), (noise or 0), present
 
 
 def read_drops():
@@ -174,14 +176,14 @@ def raise_flag(reasons):
 
 def main(argv):
     if "--reset" in argv:
-        doors, noise = read_counters()
+        doors, noise, _present = read_counters()
         save({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
               "doors": doors, "noise": noise, "ssh_fail": read_ssh_failures(),
               "listeners": read_listeners(), "shell_users": read_shell_users()})
         print("baseline reset")
         return 0
 
-    doors, noise = read_counters()
+    doors, noise, counters_present = read_counters()
     now = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "doors": doors,
@@ -202,6 +204,15 @@ def main(argv):
         return 0
 
     reasons = []
+
+    # THE FIREWALL ITSELF. A missing ruleset reads as "doors: 0" - which is what a
+    # quiet, well defended machine reads like. I found this the hard way: a rollback
+    # timer I had armed and forgotten flushed the ruleset, and this check went on
+    # reporting zero for hours because a missing counter and an unused counter are
+    # the same arithmetic. Absence is now an alarm in its own right.
+    if not counters_present:
+        reasons.append("the firewall ruleset is NOT LOADED - this machine has no "
+                       "inbound filtering at all")
 
     # ANY attempt at the doors from outside the local network is worth saying out
     # loud. It should be zero, so the threshold is not a rate - it is "not zero".
@@ -224,6 +235,9 @@ def main(argv):
     if reasons:
         raise_flag(reasons)
         print("ALERT: " + "; ".join(reasons))
+        return 1
+    if not counters_present:
+        return 1
     else:
         # Nothing changed. Keep the baseline current on the counters that only ever
         # grow, so a steady trickle of port scans does not eventually look like a
