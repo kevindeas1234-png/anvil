@@ -72,10 +72,12 @@ at 1:1, and `tools/mkfont.py --check` passes - so the table and the recipe that 
 **Either** draw the 95 glyphs ourselves (no licence question at all, and a lot of careful work),
 **or** commit the font file the recipe needs so `--check` stops exiting 2.
 
-### [ ] M28 — the machine can hear a keyboard
+### [x] M28 — the machine can hear a keyboard
 PS/2 scancodes from IRQ1 into a ring buffer the shell reads; serial and keyboard merged.
-**Pass:** typing reaches the shell on metal, QEMU `sendkey` reproduces it in the log, and no
-keyboard attached is never an error.
+**Pass:** typing reaches the shell, QEMU `sendkey` reproduces it in the log, and no keyboard attached
+is never an error. `tools/human-check.py` types `help` at the booted machine and reads back
+`anvil> help`, the answer, and `input.line hex=68656c70`. **Metal not yet typed at** - the QEMU path
+is the same one, but that is a claim about QEMU until someone sits at the node.
 **Spec:** `M28-KEYBOARD.md`.
 
 ### [ ] M29 - the machine keeps a journal

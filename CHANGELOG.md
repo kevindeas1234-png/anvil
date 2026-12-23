@@ -5,6 +5,19 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **M28 - the machine can hear a keyboard, and an installed machine stays at its prompt.** IRQ1 feeds
+  a 64-byte ring from `kernel/keyboard.c` (scancode set 1, shift and caps; no BIOS, no real mode); the
+  shell reads it and the serial line through the same prompt and cannot tell them apart. Typing at a
+  booted ANVIL now answers `commands: help, mem, heap, ticks, exit`, checked by
+  `tools/human-check.py`, which injects real scancodes with QEMU's `sendkey` and reads the screen.
+  `AOS_SELFTEST=0` builds the image a person sits in front of: no idle timeout, no tick printing and no
+  deliberate fault at the end of the boot - it reaches the prompt and stays there. The graded build
+  keeps all three, and both are run every session.
+- **A record written mid-line is not a record.** The first version emitted `input.key` from the
+  interrupt handler, which runs inside whatever the shell is printing, so the log grew lines like
+  `hevt id=input.key ...` - unchecksummable, therefore invisible to verification. Records are now
+  written by the shell at column zero when a line is submitted: `input.line keys= hex=`. Exactly the
+  class of silent failure this project keeps a symptoms file for (row 84).
 - **The screen is a human interface, never a dependency (Decision 24).** Three rules in `kernel.c`,
   each of them run rather than asserted: the framebuffer is written to and read back before it is
   adopted (`AOS_FB_PROBE_LIE=1` exercises the refusal); the first exception raised inside a drawing

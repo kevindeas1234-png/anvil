@@ -190,6 +190,7 @@ EVT_FIELDS = {
     "boot.mem":     ("kb",),
     "boot.e820":    ("entries", "usable_kb"),
     "boot.video":   ("mode", "width", "height", "bpp", "pitch", "set"),
+    "input.line":   ("keys", "hex"),
     "page.on":      ("verified",),
     "heap.ok":      ("arena", "size_kb"),
     "virtio.read":  ("lba", "hash"),

@@ -30,6 +30,13 @@ extern u32  bios_disk_reset(u32 drive);
 extern u32  bios_disk_params(u32 drive);
 extern u32  bios_disk_read(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern void isr_irq0(void);
+
+/* keyboard.c - PS/2 input (M28). Absence of a keyboard is never an error: the
+ * ring simply stays empty and the shell is fed by serial as it always was. */
+extern void kbd_init(void);
+extern void kbd_isr(void);
+extern int  kbd_ready(void);
+extern int  kbd_getc(void);
 extern void exception_panic(u32 vector, u32 error, u32 eip);
 extern void timer_tick(void);
 extern int virtio_test(void);
@@ -175,6 +182,7 @@ void *memcpy(void *dest, const void *src, u32 count)
 }
 
 void print(const char *s);      /* declared ahead of the ring buffer that uses it */
+static void evt_line(const char *text, u32 len);   /* defined with the evt helpers */
 
 /* --- recent-output ring -------------------------------------------------
  * A panic that says only "vector 13" is nearly useless. This keeps the last
@@ -292,6 +300,17 @@ static const char *vector_name(u32 vector)
  * can check rather than something this comment asserts. */
 #ifndef AOS_SCREEN
 #define AOS_SCREEN 1
+#endif
+
+/* AOS_SELFTEST: 1 (the default) is the build the harness grades. It runs the tick
+ * test and the deliberate fault at the end, and lets a silent shell time out so CI
+ * terminates. 0 is the build a person sits in front of: the machine reaches the
+ * prompt and stays there, with the keyboard live, and never faults itself on
+ * purpose. Both get tested - test.sh grades the first, tools/human-check.py drives
+ * the second with real keystrokes - because "the installed machine is ready" is a
+ * claim about a running system, not about a build. */
+#ifndef AOS_SELFTEST
+#define AOS_SELFTEST 1
 #endif
 
 /* -DAOS_FB_PROBE_LIE=1 makes the framebuffer probe always fail, so the refusal
@@ -824,6 +843,32 @@ void evt_end(void)
     serial_putc('\n');
 }
 
+/* A record of what was typed, emitted by the shell when a line is submitted.
+ *
+ * Two decisions worth keeping: it is written at COLUMN ZERO, because a record that
+ * starts mid-line cannot be checksummed on the host and therefore disappears from
+ * verification without a word (the first version of M28 proved that); and the text
+ * is HEX, so a space, a quote or a control character cannot break the field it sits
+ * in. The echoed characters just above the record are the readable copy. */
+static void evt_line(const char *text, u32 len)
+{
+    static const char digits[] = "0123456789abcdef";
+    char hex[64 * 2 + 1];
+    u32 i;
+
+    if (len > 64) len = 64;
+    for (i = 0; i < len; i++) {
+        hex[i * 2]     = digits[((u8)text[i]) >> 4];
+        hex[i * 2 + 1] = digits[((u8)text[i]) & 0x0F];
+    }
+    hex[len * 2] = 0;
+
+    evt_begin("input.line");
+    evt_u32("keys", len);
+    evt_str("hex", hex);
+    evt_end();
+}
+
 /* --- IDT --------------------------------------------------------------- */
 static void idt_set(int vector, u32 handler)
 {
@@ -860,8 +905,11 @@ static void pic_remap(void)
     outb(0x21, 0x20); outb(0xA1, 0x28);
     outb(0x21, 0x04); outb(0xA1, 0x02);
     outb(0x21, 0x01); outb(0xA1, 0x01);
-    outb(0x21, 0xFE);              /* unmask IRQ0 only */
+    /* IRQ0 (timer) and IRQ1 (keyboard, M28). Nothing else is unmasked: an
+     * interrupt nobody handles is a surprise in the record, not a feature. */
+    outb(0x21, 0xFC);
     outb(0xA1, 0xFF);
+    kbd_init();
 }
 
 /* --- PIT --------------------------------------------------------------- */
@@ -1009,19 +1057,25 @@ static void shell(void)
     while (!shell_exit) {
         char c;
 
-        if (!serial_rx_ready()) {
+        if (!serial_rx_ready() && !kbd_ready()) {
             /* Short timeout when nobody is talking (keeps CI terminating);
-             * generous once a session is under way. */
+             * generous once a session is under way. A person-facing build has no
+             * timeout at all: a machine that stops being usable because its user
+             * paused to think is not a machine anyone will keep. */
             u32 limit = seen_input ? 1500 : 400;
 
-            if (ticks - last_activity > limit) {
+            if (AOS_SELFTEST && ticks - last_activity > limit) {
                 print("\r\n");
                 return;
             }
             continue;
         }
 
-        c = (char)inb(COM1);
+        /* Two producers, one prompt: the keyboard on the machine (M28) and the
+         * serial line from the operator (or the harness). Neither is required,
+         * and the shell cannot tell them apart - which is the point. */
+        if (kbd_ready()) c = (char)kbd_getc();
+        else            c = (char)inb(COM1);
         last_activity = ticks;
         seen_input = 1;
 
@@ -1029,6 +1083,11 @@ static void shell(void)
             line[len] = 0;
             print("\r\n");
             if (len) {
+                /* Recorded HERE, at column zero, and not in the keyboard
+                 * interrupt: a record written mid-line cannot be checksummed on
+                 * the host, so it would vanish from verification without anyone
+                 * noticing (M28, SYMPTOMS row 84). */
+                evt_line(line, len);
                 run_command(line);
             }
             len = 0;
@@ -1108,6 +1167,14 @@ void irq_handler(u32 vector)
         timer_tick();              /* takes its own EOI */
         return;
     }
+    if (irq == 1) {
+        /* The keyboard (M28). Read the scancode, then acknowledge: without the
+         * EOI the controller holds IRQ1 and the second key of a session is
+         * never delivered - which looks exactly like a dead keyboard. */
+        kbd_isr();
+        outb(0x20, 0x20);
+        return;
+    }
 
     evt_begin("irq");
     evt_u32("n", irq);
@@ -1122,16 +1189,24 @@ void timer_tick(void)
     outb(0x20, 0x20);              /* EOI */
 
     ticks++;
-    if (ticks <= 10) {
-        print("tick ");
-        put_dec(ticks);
-        print("\r\n");
-        evt_begin("tick");
-        evt_u32("n", ticks);
-        evt_end();
-    } else if (ticks == 11) {
-        print("AOS TICK TEST COMPLETE\r\n");
-        tests_done = 1;
+
+    /* The tick test is the harness's, not the machine's. A person sitting in front
+     * of an installed ANVIL should not watch ten lines of self-test scroll past
+     * before the prompt appears, so the printing is compiled out of the
+     * person-facing build while the count itself keeps running - the shell's idle
+     * timeout is measured in ticks. */
+    if (AOS_SELFTEST) {
+        if (ticks <= 10) {
+            print("tick ");
+            put_dec(ticks);
+            print("\r\n");
+            evt_begin("tick");
+            evt_u32("n", ticks);
+            evt_end();
+        } else if (ticks == 11) {
+            print("AOS TICK TEST COMPLETE\r\n");
+            tests_done = 1;
+        }
     }
 }
 
@@ -1610,14 +1685,20 @@ void kmain(u32 boot_info_addr)
     __asm__ __volatile__("sti");
     con_step(14);                /* interrupts are on and we survived enabling them */
 
+#if AOS_SELFTEST
     con_step(15);                /* reached the wait loop */
     while (!tests_done) {
         cpu_hlt();
     }
     con_step(16);                /* ticks finished */
+#endif
 
+    /* A self-test build reaches the shell to prove the prompt works, then carries
+     * on to the deliberate fault. A build for a person never comes back from
+     * here: the machine is ready, and it stays ready. */
     shell();
 
+#if AOS_SELFTEST
     print("fault test: raising #UD\r\n");
     if (store_fault_mode() == 0x0D) {
         /* A genuine protection fault rather than an invalid opcode. A null
@@ -1630,7 +1711,11 @@ void kmain(u32 boot_info_addr)
     } else {
         __asm__ __volatile__("ud2");
     }
+#endif
 
+    /* Reached only if the shell returns and no fault was raised - a self-test
+     * build that somehow got past its own fault test. Halting is the honest end:
+     * the machine says nothing more rather than pretending to be alive. */
     for (;;) {
         cpu_cli();
         cpu_hlt();

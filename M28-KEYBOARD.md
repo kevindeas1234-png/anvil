@@ -1,6 +1,7 @@
 # M28 — the machine can hear a keyboard
 
-**Status:** specification. Nothing implemented.
+**Status:** implemented 2026-12-24. `kernel/keyboard.c`, IRQ1 in `irq_handler`, the shell reading two
+producers, and `tools/human-check.py` to grade the result by typing at it.
 **Depends on:** the IRQ gates from 0.2.x (all sixteen vectors), the serial shell.
 **Sandbox:** unchanged, plus QEMU `sendkey` for automated typing.
 
@@ -41,21 +42,64 @@ script in CI.
 
 ## Pass condition
 
-1. On metal, typing at the boot prompt shows characters and the shell answers.
-2. In QEMU, `sendkey` in a test script produces identical characters in the log — the same
-   characters, verifiable by `verify.py`.
-3. IRQ1 stops appearing as an *unexpected* interrupt: it becomes the keyboard, and the record
-   stream shows input arriving rather than surprise.
-4. No regression: `test.bat` passes with no keyboard attached at all. Absence of a keyboard must
-   never be an error.
+1. On metal, typing at the boot prompt shows characters and the shell answers. **Not yet run on
+   metal** - it is the same path QEMU exercises, but the boards with a keyboard are the node and the
+   B550, and neither has been typed at since this was built. Says so rather than implying more.
+2. In QEMU, `sendkey` in a test script produces identical characters in the log. **Met** -
+   `py tools/human-check.py` types `help` and the log shows `anvil> help`, the answer, and
+   `evt id=input.line keys=4 hex=68656c70`, whose hex decodes to exactly what was sent.
+3. IRQ1 stops appearing as an *unexpected* interrupt. **Met** - IRQ1 has its own branch in
+   `irq_handler` and takes its own EOI; no `evt id=irq n=1` is produced.
+4. No regression: `test.bat` passes with no keyboard attached at all. **Met** - the graded suite is
+   byte-identical, and a machine with no keyboard simply never fills the ring.
+
+## The record changed shape, and why
+
+The spec asked for `evt id=input.key code= ascii=` per keystroke, emitted from the handler. Built
+that way first, it does not survive contact: the handler runs *inside* whatever the shell is
+printing, so a record lands after `anvil>` or after the echoed character, and the log gets lines like
+`hevt id=input.key ...`. A record whose own line is broken cannot be checksummed on the host, so it
+disappears from verification without saying anything - the evidence fails silently, which is the
+worst outcome available. Observed, not theorised: SYMPTOMS row 84.
+
+So the record is written by the **shell**, when a line is submitted, at column zero:
+
+    anvil> help
+    evt id=input.line seq=20 keys=4 hex=68656c70 chk=0x87ebeb22
+    commands: help, mem, heap, ticks, exit
+
+The echoed characters above it are the readable copy; the hex is the checkable copy, encoded so a
+space or a quote cannot break the field it sits in. Registered in `verify.py` as
+`input.line: keys, hex`.
+
+## The install-time split: two builds, both tested
+
+"When installed it needs to open ready for a human user to use" (owner, Decision 25) means the
+machine must **stay** at the prompt: no idle timeout, and no deliberate fault at the end of the boot.
+That is `AOS_SELFTEST=0` - the same kernel, with the self-test tail and the tick printing compiled
+out, graded by `tools/human-check.py` instead of `verify.py`:
+
+```
+AOS_SELFTEST=0 sh test.sh human      rem build the image a person boots
+py tools/human-check.py --shot       rem type at it with QEMU sendkey, read the screen
+```
+
+The graded build (`AOS_SELFTEST=1`, the default) keeps the tick test and the fault test, because
+those are how the kernel proves the rest of itself. Neither build is a fork: one `#if` decides the
+tail, and both are exercised every session.
 
 ## Order of work
 
-1. Scancode table and translation function, unit-testable in isolation.
-2. IRQ1 handler: read `0x60`, translate, push to ring; EOI already handled.
-3. Shell: read from the ring buffer; serial and keyboard merged.
-4. `input.key` records, plus `verify.py` registry entries.
-5. QEMU `sendkey` test, then metal.
+1. Scancode table and translation function. **Done** - `map_plain`/`map_shift`, set 1, US.
+2. IRQ1 handler: read `0x60`, translate, push to ring, EOI. **Done** - `kbd_isr`, called from
+   `irq_handler`; the PIC now unmasks IRQ0 *and* IRQ1 (`0xFC`) and `kbd_init` drains whatever the
+   firmware left in the controller's output buffer before the mask lifts.
+3. Shell: read from the ring buffer; serial and keyboard merged. **Done** - `kbd_ready()`/
+   `kbd_getc()`, with the prompt indifferent to which produced the character.
+4. Records, plus `verify.py` registry entries. **Done, in the changed shape above** - `input.line`
+   (`keys`, `hex`) rather than per-key, for the reason given.
+5. QEMU `sendkey` test, then metal. **Done in QEMU** (`tools/human-check.py`); **metal not yet** - see
+   pass condition 1.
 
 ## What this deliberately is not
 
