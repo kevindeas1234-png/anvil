@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""anvil-ask - ask the resident model, from a prompt on stdin.
+
+    echo "what is your state?" | anvil-ask
+    echo "report the drive health" | anvil-ask --speak
+
+Lives on the node, called over SSH by the desktop console. The prompt arrives on
+stdin so no quoting has to survive two shells - which is how the first version of
+the audit pull lost its marker string.
+"""
+
+import json
+import sys
+import urllib.request
+
+ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
+MAX_TOKENS = 1200
+
+# This model will happily spend the entire completion budget thinking before it
+# writes anything: a 150-word question once produced no answer at all after eight
+# minutes and 2000 tokens. The chat template accepts enable_thinking, and with it
+# off there are no reasoning tokens at all - the budget goes on the answer.
+#
+# Measured on node-0001: "17 times 3" costs 25 tokens with thinking and 92
+# without, but the tokens without are ANSWER rather than deliberation.
+#
+#   --think   asks for reasoning anyway, for problems that deserve it.
+THINK_BY_DEFAULT = False
+
+
+def main(argv):
+    think = "--think" in argv
+    speak = "--speak" in argv
+    prompt = sys.stdin.read().strip()
+    if not prompt:
+        print("no prompt on stdin", file=sys.stderr)
+        return 2
+
+    body = json.dumps({
+        "model": "anvil-node",
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": MAX_TOKENS,
+        "chat_template_kwargs": {"enable_thinking": think},
+        "temperature": 0.3,
+    }).encode()
+
+    req = urllib.request.Request(ENDPOINT, data=body,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            out = json.load(r)
+    except Exception as exc:
+        print("model request failed: %r" % (exc,), file=sys.stderr)
+        return 3
+
+    msg = out["choices"][0]["message"]
+    text = (msg.get("content") or "").strip()
+    if not text:
+        text = "(the model returned no content - it may have spent the budget on reasoning)"
+    print(text)
+
+    if speak:
+        # One sentence is what a person can absorb; the rest stays on screen.
+        spoken = text.replace("\n", " ")[:280]
+        import subprocess
+        subprocess.run(["anvil-say", spoken], timeout=300)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

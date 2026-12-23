@@ -226,8 +226,13 @@ TOOLS = {"list_dir": tool_list_dir, "read_file": tool_read_file,
 
 
 def ask(messages):
+    # Thinking off for the tool loop. An agent that spends its whole budget
+    # deliberating before touching a tool is unusable: measured on node-0001, a
+    # hard question consumed the budget over eight minutes and produced no reply.
+    # With enable_thinking False the budget goes on the answer.
     body = json.dumps({"model": "anvil-node", "messages": messages,
-                       "max_tokens": 800, "temperature": 0.2}).encode()
+                       "max_tokens": 1200, "temperature": 0.2,
+                       "chat_template_kwargs": {"enable_thinking": False}}).encode()
     req = urllib.request.Request(ENDPOINT, data=body,
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
