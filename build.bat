@@ -22,6 +22,13 @@ rem ---- compiler --------------------------------------------------------
 set "ZIG=%OSROOT%tools\zig\zig.exe"
 if not exist "%ZIG%" goto no_zig
 
+rem AOS_SCREEN=0 builds an image that never draws a pixel. The screen is a human
+rem interface, never a dependency (Decision 24): set AOS_SCREEN=0 before running
+rem this file to prove the kernel does not need one.
+set "SCREENFLAG="
+if "%AOS_SCREEN%"=="0" set "SCREENFLAG=-DAOS_SCREEN=0"
+if "%AOS_SCREEN%"=="0" echo [AOS] no-screen build: nothing will be drawn, and the suite must still pass
+
 echo [AOS] nasm: %NASM_EXE%
 "%NASM_EXE%" -v
 echo [AOS] nasm version exit=%errorlevel%
@@ -54,7 +61,7 @@ echo [AOS] 4/6 compiling kernel.c
 rem -mgeneral-regs-only keeps clang to integer registers: without it, it
 rem vectorises loops into SSE (xorps/movaps), which faults before the IDT
 rem exists and resets the machine.
-"%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 -c "%OSROOT%kernel\kernel.c" -o "%OSROOT%build\kernel.o"
+"%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 %SCREENFLAG% -c "%OSROOT%kernel\kernel.c" -o "%OSROOT%build\kernel.o"
 echo [AOS] compile exit=%errorlevel%
 if errorlevel 1 goto fail
 

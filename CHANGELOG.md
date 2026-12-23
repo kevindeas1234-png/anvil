@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **The screen is a human interface, never a dependency (Decision 24).** Three rules in `kernel.c`,
+  each of them run rather than asserted: the framebuffer is written to and read back before it is
+  adopted (`AOS_FB_PROBE_LIE=1` exercises the refusal); the first exception raised inside a drawing
+  primitive kills the screen so the panic still reaches serial (`AOS_SCREEN_FAULT=1` gives one boot,
+  one complete panic and no reset loop); and `AOS_SCREEN=0` builds an image that never draws a pixel.
+  Screen and no-screen builds produce **identical** device and store hashes - the whole log differs in
+  two lines, the `console:` line and an `eip=`. The log now reports which console is live and why
+  (`console: framebuffer, drawing here`, or `VGA text - the reported buffer did not read back`)
+  instead of conflating "the firmware offered a framebuffer" with "something is drawing on it".
 - **M27 - the kernel draws its own screen.** `4F02h` sets mode `0x118` (1024x768x24) in `entry.asm`
   before protected mode, `boot_info +36` records whether the firmware agreed, and the console writes
   8x16 glyphs from `kernel/font8x16.c` into the linear framebuffer instead of `0xB8000`. One cursor,

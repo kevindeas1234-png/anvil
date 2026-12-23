@@ -17,6 +17,44 @@ header rows, the step counter `16` top-right, and the panic dump. No serial term
 **Depends on:** M14 (boot), the VGA text console from 0.1.2.
 **Sandbox:** unchanged. `-snapshot`, file-backed images, no NIC.
 
+## The screen is optional, and here is the proof
+
+Decision 24 (owner): **the screen is a human interface, never a dependency.** A display must not be
+able to stop ANVIL booting, storing, recording or being audited. Three rules in `kernel.c` enforce it,
+and each one has been *run*, not asserted:
+
+| rule | what it stops | how it is run |
+|---|---|---|
+| **1. Adopt only what proves it is there** - sentinel written to the first and last byte of the buffer and read back, before paging, where a wild address cannot fault | a firmware that reports a buffer that is not memory, which would let a *display* feature scribble over working memory | `AOS_FB_PROBE_LIE=1 sh test.sh` - the probe is told to fail; log says `console: VGA text - the reported buffer did not read back`; suite **PASS** |
+| **2. A fault in a draw kills the screen, not the record** - `in_screen` marks the drawing primitives; the exception handler uses it | a display that faults while printing the fault, taking a double fault and a reset, losing the machine's whole record | `AOS_SCREEN_FAULT=1 sh test.sh` - `#UD` raised inside a draw; **one** boot, one complete panic (`step=6`, `panic: halted`), no reset loop; the suite fails *as designed* |
+| **3. An image without it exists** - `AOS_SCREEN=0` | the claim being unverifiable, and a screen dependency creeping back in unnoticed | `AOS_SCREEN=0 sh test.sh` - an image that never draws; log says `console: VGA text - this build has no screen support`; suite **PASS** |
+
+### The runs, side by side
+
+| run | console line in the log | suite |
+|---|---|---|
+| normal (`sh test.sh`) | `console: framebuffer, drawing here` | PASS |
+| no screen code (`AOS_SCREEN=0`) | `console: VGA text - this build has no screen support` | PASS |
+| probe refused (`AOS_FB_PROBE_LIE=1`) | `console: VGA text - the reported buffer did not read back` | PASS |
+| no VGA device (`-vga none`) | `console: VGA text - no linear framebuffer offered` | PASS |
+| screen faults (`AOS_SCREEN_FAULT=1`) | never reached - panic at `step=6` | FAIL, by design, contained |
+
+Between the screen build and the no-screen build, **every device and store hash is identical**:
+`rec0 0x23f9753d`, `rec63 0x2976596b`, `superblock 0x661fc21c`, `region 0x50370dfe`,
+virtio `sector0 0x206ce5e2`, writeback `0xe161b9c5`, ahci `sector0 0x206ce5e2`. The complete set of
+differing lines is two: the `console:` line above, and `eip=` (an address, so it moves when code
+moves). That is the machine doing exactly the same work either way.
+
+### Two deliberate non-choices
+
+- **The panic dump still draws on the screen** when the fault did *not* come from it - the capture at
+the top of this file is that case. Only a fault raised inside a drawing primitive kills the display.
+A blanket "stop drawing on any fault" would have thrown away the most useful screen ANVIL has on metal.
+- **A refused buffer does not ask the firmware to switch back to text.** That would put a BIOS call
+into the boot path, and on node-0001 the firmware never returns from those (M24). The console goes
+quiet, the serial log carries on, and the boot finishes. A blank screen is a smaller failure than a
+hung machine.
+
 ## The question this answers
 
 The kernel writes text to `0xB8000` — the VGA text buffer. That works on any machine with a
@@ -149,7 +187,12 @@ at all, however it was labelled.
 ## What this proves, and does not
 
 **Proves:** the kernel can put pixels on any machine with a VGA BIOS without writing a single
-driver, and the diagnostics survive the change of medium.
+driver, and the diagnostics survive the change of medium. It also proves the reverse, which matters
+more: the kernel, the store and the record are complete and correct with no screen at all.
 
 **Does not prove:** anything about output on a machine with no VBE, a UEFI-only machine, or a
 display that needs a native driver. Those stay parked, and the VGA text path stays as the floor.
+
+**And it does not make the screen required.** If everything in this milestone were deleted tomorrow,
+ANVIL would still boot, store, record and verify - `AOS_SCREEN=0` is the standing proof of that, and
+it is run with the suite rather than remembered.

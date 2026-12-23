@@ -10,6 +10,12 @@
 #   QEMU   emulator           default: qemu-system-x86_64
 #   PY     interpreter        default: python3, then python, then py
 #
+#   AOS_SCREEN=0              build an image with no screen support at all (M27)
+#   AOS_FB_PROBE_LIE=1        make the framebuffer probe fail, to run the refusal path
+#   AOS_SCREEN_FAULT=1        fault inside a draw: the screen must die, the log must not
+#   AOS_NO_AHCI=1             drop the AHCI controller, forcing the virtio path
+#   AOS_METAL_TARGET=SERIAL   restrict writes to one disk, as a metal build must
+#
 # Everything it writes stays in this directory: build/, images/, logs/.
 # The guest runs with -snapshot, no NIC and no display, so nothing outside the
 # image files is touched.
@@ -78,6 +84,30 @@ CCFLAGS="-target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic
 #
 # The escaping is deliberate: the compiler must receive a C string literal, so
 # the quotes have to survive the shell and arrive as \"...\".
+# AOS_SCREEN=0 builds an image that never draws a pixel. The screen is a human
+# interface, never a dependency (Decision 24), and the way to keep that true is to
+# run the suite both ways and compare the hashes -- not to believe the comment.
+#
+#   AOS_SCREEN=0 sh test.sh noscreen
+#
+if [ "${AOS_SCREEN:-1}" = "0" ]; then
+    CCFLAGS="$CCFLAGS -DAOS_SCREEN=0"
+    say "no-screen build: nothing will be drawn, and the suite must still pass"
+fi
+
+if [ "${AOS_FB_PROBE_LIE:-0}" = "1" ]; then
+    CCFLAGS="$CCFLAGS -DAOS_FB_PROBE_LIE=1"
+    say "framebuffer probe told to lie: the console must refuse the buffer and stay text"
+fi
+
+# A screen that faults must not take the record down with it. This build raises #UD
+# inside a drawing primitive, so the expected result is a contained failure: one
+# boot, one complete panic, and the log intact. The suite is meant to FAIL here.
+if [ "${AOS_SCREEN_FAULT:-0}" = "1" ]; then
+    CCFLAGS="$CCFLAGS -DAOS_SCREEN_FAULT=1"
+    say "screen fault injected: expect one boot, one panic, and a complete serial log"
+fi
+
 if [ -n "${AOS_METAL_TARGET:-}" ]; then
     # A metal build also refuses to call the firmware at all. On node-0001 the
     # BIOS reset call never returns, and it sits before everything useful.

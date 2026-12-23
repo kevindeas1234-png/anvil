@@ -14,6 +14,13 @@ linked in.
 That paragraph is the thing not to lose track of. If a decision here conflicts with it, the decision is
 wrong.
 
+**It is enforced now, not merely specified** (Decision 24, M27). "The base can boot headless" is a
+property of the code in `kernel.c`, and it is checked the way this project checks things: the
+framebuffer is written to and read back before it is adopted; an exception raised inside a drawing
+primitive kills the screen so the record survives; and `AOS_SCREEN=0` builds an image that never draws
+a pixel, with the suite run both ways and every device and store hash compared. A plugin that is
+required would not be a plugin.
+
 ## What the kernel guarantees, and what it refuses
 
 **Guarantees a plugin:**
