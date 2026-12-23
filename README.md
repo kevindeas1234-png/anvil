@@ -200,18 +200,61 @@ that was never installed (QEMU never raises spurious interrupts), and a boot sec
 wait could hang on a board with no COM port. Neither is visible to an emulator, and neither is a
 bug a green test suite could have caught.
 
-What metal still cannot do is the storage half: with no virtio device the store tests are skipped,
-and `verify.py --boot-only --milestone 4` is the honest way to report such a run.
+### The storage half, on metal (M30)
+
+Since 2026-12-22 there is a polled AHCI driver, and on a real A520 board it does the part that
+matters: it finds the controller by PCI class, finds the drive, and starts the port. What it does not
+yet do is write to it. `M30-AHCI.md` records exactly where it stops, and the list of faults below is
+why that document exists.
+
+Five defects so far were visible only on metal, every one of them something QEMU does for you without
+saying so:
+
+| What the driver did | What it should have done |
+|---|---|
+| reset the HBA, dropping the firmware's trained links | leave the links alone |
+| sized the DMA descriptor from the sector count | size it from the transfer (512 bytes for IDENTIFY) |
+| treated `PxTFD.ERR` as a command failure | use `IS.TFES`; `PxTFD` reads `0xff7f` on an empty port here |
+| started the port without a COMRESET | COMRESET, then wait for the link to train |
+| wrote `FRE\|ST` to `PxCMD` | that clears `POD`/`SUD` - it was switching the drive off |
+
+An emulator test suite passed through all five. That is the honest argument for running on metal, and
+the reason the panic block on this machine carries the disk state on three short lines: with no serial
+port, a photograph of the screen is the only output there is.
+
+## The machine this is meant to live on
+
+A kernel with a test harness is not the same thing as an operating system that an AI inhabits. Since
+2026-12-22 there is a machine built for that: **node-0001**, a Ryzen 7 / 32 GB / RTX 3060 box running
+Debian, reachable only by SSH key, with:
+
+- **a resident model** (`llama.cpp`, Vulkan, 48 layers on the GPU, loopback only) and an unprivileged
+  agent called **Striker** beside it, with six tools - one of which reads its own executions back out
+  of the kernel's audit log and compares them with its journal
+- **accounting it cannot switch off**: `execve` on both ABIs, rules immutable until reboot (root
+  included), `disk_full_action=halt`, and hash-chained copies pulled off the machine every 30 minutes
+- **drive health**, sampled hourly with an independent reference verifier, and a declared sacrificial
+disk whose serial the kernel is compiled against before it is allowed to write
+- **a human interface that is a plugin, not the point**: case lighting driven by real state, a neural
+  voice on the machine's own speakers, and a desktop console that reaches it over the same SSH key
+
+The tools for all of that live in [`tools/`](tools) - `anvil-health`, `anvil-lamps`, `anvil-say`,
+`anvil-ask`, `striker-agent.py`, `claim-scratch`, `anvil-metal-check`. The narrative, the symptom
+register and the decisions are in the companion repository,
+[**aos-documents**](https://github.com/kevindeas1234-png/aos-documents). The design rule that holds it
+together: **the kernel records, the AI concludes** - a heuristic buried in a kernel is a rule nobody
+can read or argue with.
 
 ## What it deliberately does not do
 
 Stated plainly, because a kernel README that implies more than it does wastes everyone's
 time:
 
-- **No storage driver for real hardware.** It boots on metal, but the only block
-  driver is QEMU's legacy virtio-pci, so the record store and its half of the suite still run
-  only in QEMU. There is no AHCI, NVMe or USB driver. [`DRIVER-LIST.md`](DRIVER-LIST.md)
-  explains why one machine's driver inventory is a fingerprint rather than a plan.
+- **No working storage driver on real hardware yet.** There is a polled AHCI driver that
+  finds the controller and the drive on a real A520 board; identification and the write path are not
+  finished there, so the record store still runs only in QEMU. There is no NVMe, no USB and no
+  filesystem driver. [`DRIVER-LIST.md`](DRIVER-LIST.md) explains why one machine's driver inventory
+  is a fingerprint rather than a plan.
 - **No userspace.** There are no processes, no `fork`, no syscalls, no privilege rings
   beyond ring 0.
 - **One address space, 32-bit.** The identity map is fixed; there is no per-process
