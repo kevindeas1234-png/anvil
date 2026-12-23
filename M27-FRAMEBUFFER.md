@@ -4,6 +4,11 @@
 
 **Step 2a done (2026-12-24):** the font is in the tree as generated data - `kernel/font8x16.c`, 95 glyphs of 8x16, compiled as its own object. Its generator is `tools/mkfont.py`, which was missing: the file cited a tool that did not exist, so the recipe could not be re-run or checked. The tool now documents the whole recipe (cell, offset, size, threshold) and re-renders; `--check` compares the table with a fresh render and exits **2** when it cannot - no Pillow, or no font file on the machine - rather than reporting a pass it has not earned. On this machine there is no font file, so exit 2 is the current honest state; the table stays the authority until a machine with the font re-runs it. SYMPTOMS row 81.
 
+![ANVIL's console on a 1024x768 framebuffer](docs/m27-framebuffer.png)
+
+*Captured with `screendump` after the console had scrolled well past a screen: the banner in the
+header rows, the step counter `16` top-right, and the panic dump. No serial terminal involved.*
+
 **Step 2 done (2026-12-24): the kernel draws.** `4F02h` now sets mode 0x118 before protected mode, `boot_info +36` records whether the firmware agreed, and `con_putc` puts the same characters into the framebuffer that it used to put into `0xB8000` - 8x16 glyphs from `kernel/font8x16.c`, pixel scrolling, the banner and the step counter on the new screen, and the panic dump unchanged because it already went through `print`. Evidence: `video: fb 0xfd000000 1024x768x24 pitch 3072 (active: the console draws here)` and `set=1` in the log; the capture at 1024x768 shows banner, counter and panic; `-vga none` exercises the other branch and still passes. The VGA text console is kept, not deleted: it is the floor when a machine has no VBE.
 
 **A fault worth carrying from this step:** `build.bat` had never been given the font. It linked without `font.o`, hard-coded `compile store exit=0` into its output, echoed another command's exit code as virtio's, and jumped to a label that does not exist (`goto failed` against `:fail`). The suite was green throughout - nothing referenced the font yet, so nothing could fail. SYMPTOMS row 82.
