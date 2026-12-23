@@ -41,7 +41,11 @@ asserted by `verify.py` on fields, with unknown ids, `seq` gaps and bad checksum
 **Pass:** a corrupted record, a missing `seq` and an unknown `id` each make the suite FAIL.
 **Spec:** `M20-AGENT-INTERFACE.md`.
 
-### [ ] M34 — the interface between kernel and human interface (licence boundary)
+### [ ] M34 — the pritchel hole: the interface between kernel and human interface
+The narrow, documented fitting point - "put these characters at this cell", "give me a key" -
+that the **Pritchel** add-on (decision 22) uses without linking into the kernel image (decision 21).
+Called the pritchel hole because that is what it is: the small hole in the anvil that a tool fits
+into, and nothing else does.
 A narrow, documented call surface: "put these characters at this cell", "give me a key" - so the
 human interface can be a separately licensed add-on without linking into the kernel image
 (decision 21).
