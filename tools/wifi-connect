@@ -1,0 +1,63 @@
+#!/bin/sh
+# wifi-connect - join node-0001 to a wireless network, as a SPARE path.
+#
+#   ./wifi-connect                 joins TelstraE5C433
+#   ./wifi-connect OtherNetwork    joins something else
+#
+# It asks for the passphrase rather than taking it as an argument, so it never
+# lands in shell history, in this script, or in any log. The configuration file it
+# writes is root-only.
+#
+# The wired link stays the default route, and this is deliberately NOT an "auto"
+# interface: WiFi comes up when asked. A machine with two default routes drifts
+# onto whichever won, changes address without warning, and then argues with you
+# about why. A second door should be opened by hand when the first one jams.
+set -eu
+
+IFACE=wlp4s0
+SSID=${1:-TelstraE5C433}
+CONF=/etc/network/interfaces.d/$IFACE
+
+[ -d "/sys/class/net/$IFACE" ] || { echo "no $IFACE - is the wireless driver loaded?" >&2; exit 2; }
+
+if [ -f "$CONF" ]; then
+    printf 'A configuration for %s already exists. Replace it? [y/N] ' "$IFACE"
+    read -r answer
+    [ "$answer" = "y" ] || { echo "left alone"; exit 0; }
+fi
+
+printf 'Passphrase for "%s" (not echoed): ' "$SSID"
+stty -echo
+read -r PSK
+stty echo
+echo
+
+[ -n "$PSK" ] || { echo "empty passphrase - nothing done" >&2; exit 2; }
+
+umask 077
+cat > "$CONF" <<EOF
+# Written by wifi-connect. Root-only because it holds the passphrase.
+# No "auto" line on purpose: this is a spare path, brought up by hand.
+iface $IFACE inet dhcp
+    wpa-ssid "$SSID"
+    wpa-psk "$PSK"
+EOF
+chmod 600 "$CONF"
+umask 022
+
+echo "configuration written to $CONF (root only)"
+
+# ifupdown is what manages this machine's links; dhcpcd is its DHCP client.
+ifup "$IFACE" 2>&1 | tail -3 || true
+
+echo
+for i in $(seq 1 15); do
+    if ip -4 addr show "$IFACE" | grep -q "inet "; then break; fi
+    sleep 2
+done
+ip -4 addr show "$IFACE" | grep "inet " || echo "no address yet - check the passphrase with: wpa_passphrase \"$SSID\""
+echo
+echo "default routes (the wired link should still be first):"
+ip route show default
+echo
+echo "to take it down again:  ifdown $IFACE"

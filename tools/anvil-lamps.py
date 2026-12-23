@@ -213,11 +213,16 @@ def main():
 
         # Publish the state so other things (the desktop console, a person with
         # cat) can read what the lights are saying without decoding colours.
+        #
+        # The directory must be created here: /run is tmpfs and empties at reboot,
+        # and a silent failure here meant the console showed nothing and the lamps
+        # looked broken after every restart. A quiet except is how that survived.
         try:
+            os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
             with open(STATE_FILE, "w") as f:
                 f.write("%s %s %d\n" % (state, colour, int(time.time())))
-        except Exception:
-            pass
+        except Exception as exc:
+            print("could not publish state: %r" % (exc,), file=sys.stderr)
 
         now = time.time()
         changed = colour != last_sent
