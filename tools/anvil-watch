@@ -110,10 +110,37 @@ def save(base):
     os.replace(tmp, BASE)
 
 
+def speak(text):
+    """Say it out loud, and never let speech failure matter.
+
+    The alarm is the flag, the log and the lights. The voice is for whoever is in
+    the room not looking at any of them - so if the speakers are unplugged the
+    detection still stands.
+    """
+    try:
+        subprocess.run(["anvil-say", text[:280]], capture_output=True, timeout=180)
+    except Exception as exc:
+        print("could not speak: %r" % (exc,))
+
+
+def alert_is_live():
+    try:
+        with open(FLAG) as f:
+            return float(f.read().split()[0]) > time.time()
+    except Exception:
+        return False
+
+
 def raise_flag(reasons):
+    first_time = not alert_is_live()
     os.makedirs(os.path.dirname(FLAG), exist_ok=True)
     with open(FLAG, "w") as f:
         f.write("%d\n%s\n" % (int(time.time()) + FLAG_SECONDS, "; ".join(reasons)))
+
+    # Once per intrusion, not once per check. A machine that repeats itself every
+    # two minutes is a machine people stop hearing.
+    if first_time:
+        speak("Intruder alert. " + reasons[0] + ".")
     os.makedirs(os.path.dirname(ALERTS), exist_ok=True)
     with open(ALERTS, "a") as f:
         f.write(json.dumps({
