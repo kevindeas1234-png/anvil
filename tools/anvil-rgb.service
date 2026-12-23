@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenRGB SDK server for the ITE 5702 RGB controller
+Documentation=https://openrgb.org
+# It owns the HID device. Starting one of these rather than a fresh CLI process per
+# colour change is what makes flashing possible: 3 changes take 0.13s through the
+# server, and each one-shot call used to take half a second AND leak a process that
+# kept the device claimed.
+Before=anvil-lamps.service
+
+[Service]
+Type=simple
+# root: /dev/hidraw* is root-only without OpenRGB's udev rules installed.
+ExecStart=/opt/openrgb/squashfs-root/usr/bin/OpenRGB --server --noautoconnect
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

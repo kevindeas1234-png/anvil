@@ -27,8 +27,12 @@ import sys
 import time
 import urllib.request
 
-ORGB = "/opt/openrgb/squashfs-root/AppRun"
-DEVICE = ["-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
+# Through the SDK server, not the one-shot wrapper. Each CLI call used to open the
+# HID device, take half a second, and leave an OpenRGB process behind that kept the
+# device claimed - so writes started failing outright. Through the server a colour
+# change costs about 40 ms and nothing leaks.
+ORGB = "/opt/openrgb/squashfs-root/usr/bin/OpenRGB"
+DEVICE = ["--client", "127.0.0.1:6742", "-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
@@ -44,7 +48,10 @@ SECURITY_FLAG = "/run/anvil-security/alert"   # written by anvil-watch, with an 
 # Two shades per state: alternating at 1 Hz is a slow breath. Steady states use the
 # same value twice, because the loop alternates and identical values mean no breath.
 COLOURS = {
-    "alert":   ("FF0000", "200000"),
+    # Alert flashes rather than breathes: bright red against OFF, so it reads as an
+    # alarm across a room instead of a mood. The pair is chosen for contrast, not
+    # for prettiness - 0x200000 at 12 inches looks like the same red.
+    "alert":   ("FF0000", "000000"),
     "waiting": ("FFA000", "6B3D00"),
     "working": ("00C000", "00C000"),
     "standby": ("0060FF", "002060"),
@@ -156,14 +163,32 @@ def security_alerting():
         return False
 
 
+_drive_cache = {"at": 0.0, "value": False}
+DRIVE_CACHE_SECONDS = 30
+
+
 def drive_alerting():
+    """Are any drives alerting? Cached for 30 s, and that matters.
+
+    This used to run anvil-health report on every pass of the loop, which takes a
+    second or two - so the loop period was set by the health check, not by the
+    flash interval, and the alarm flashed at about 0.2 Hz. A one-second sleep
+    between colour writes cannot produce a flash if the work between writes takes
+    two seconds.
+    """
+    now = time.time()
+    if now - _drive_cache["at"] < DRIVE_CACHE_SECONDS:
+        return _drive_cache["value"]
     rc, out = run(["anvil-health", "report"], timeout=60)
-    if rc != 0:
-        return False
-    for line in out.splitlines():
-        if line.strip().startswith(("FAILING ", "DEGRADING ", "WATCH ")):
-            return True
-    return False
+    alerting = False
+    if rc == 0:
+        for line in out.splitlines():
+            if line.strip().startswith(("FAILING ", "DEGRADING ", "WATCH ")):
+                alerting = True
+                break
+    _drive_cache["at"] = now
+    _drive_cache["value"] = alerting
+    return alerting
 
 
 def signal_colour():
@@ -256,7 +281,12 @@ def main():
             if ok:
                 last_sent_at = now
 
-        time.sleep(1)
+        # Please. A slow breath is right for standby and wrong for an alarm: the
+        # alert states get a shorter interval so they read as flashing. The floor is
+        # the controller itself, about half a second per write.
+        # A flash, not a breath: two changes a second is possible now that a colour
+        # change costs 40 ms instead of 500.
+        time.sleep(0.25 if state in ("alert", "security") else 1.0)
 
 
 if __name__ == "__main__":
