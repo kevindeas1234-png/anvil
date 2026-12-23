@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """anvil-lamps - the machine shows its own state on the case lighting.
 
-The point is not decoration. It is that a machine which runs unattended should
-be readable from across the room: awake or asleep, busy or idle, and above all
-whether something needs attention. Every colour here is derived from a fact the
-machine already records - the service state, the model's own metrics, and the
-drive-health report - never from a timer or a mood.
+The point is not decoration. A machine that runs unattended should be readable
+from across the room, and the most useful thing it can say is whether it is ready
+for someone to talk to it:
 
-Hardware: ITE 5702 (048d:5702) on node-0001's A520I AC, driven through OpenRGB.
-Two things about that chip had to be learned the hard way:
+  READY   green, slow breathing  - listening, nothing in flight, come and talk
+  BUSY    steady cyan            - generating, or an agent task is running
+  ALERT   red pulse              - a drive needs attention
+  ASLEEP  dim amber              - the model is not running
+  SIGNAL  quick white flash      - a short message the agent asked to show
 
-  * the zone must be told how many LEDs it has (-sz). A zone of size 0 accepts
-    colours and writes nothing, and still reports success.
-  * Direct mode is required; a firmware effect holds the LEDs otherwise.
+Every colour comes from a fact the machine already records - the service state,
+the model's own metrics, the health report, the nightly unit - never from a timer
+or a mood.
 
-Driving it costs about half a second per change, so this is a state machine with
-a one-second heartbeat, not an animation. The colour is only re-sent when it
-actually changes, so an idle machine writes to the controller not at all.
+Hardware: ITE 5702 (048d:5702) through OpenRGB, and two things learned the hard
+way: a zone must be told how many LEDs it has (-sz), and one write is not enough
+because the firmware effect reclaims the LEDs after a power cycle.
 """
 
 import os
@@ -28,15 +29,17 @@ import urllib.request
 ORGB = "/opt/openrgb/squashfs-root/AppRun"
 DEVICE = ["-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
+SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 
-ASLEEP_A = "200800"      # dim amber: node up, no model listening
-ASLEEP_B = "120400"
-AWAKE_A = "00C8C8"       # steady cyan: listening, nothing to do
-AWAKE_B = "00C8C8"
-BUSY_A = "00FFFF"        # breathing bright: generating
-BUSY_B = "006060"
-ALERT_A = "FF0000"       # red pulse: something needs a human
-ALERT_B = "200000"
+# Two shades per state: alternating them at 1 Hz is a slow breath, and it is the
+# fastest this controller can be driven (about half a second per write).
+COLOURS = {
+    "ready":  ("00C000", "004000"),
+    "busy":   ("00FFFF", "00FFFF"),
+    "alert":  ("FF0000", "200000"),
+    "asleep": ("200800", "100400"),
+    "signal": ("FFFFFF", "000000"),
+}
 
 
 def run(cmd, timeout=10):
@@ -47,13 +50,12 @@ def run(cmd, timeout=10):
         return -1, repr(exc)
 
 
-def model_active():
-    rc, out = run(["systemctl", "is-active", "llama-server"])
+def service_active(name):
+    rc, out = run(["systemctl", "is-active", name])
     return out.strip() == "active"
 
 
 def metrics():
-    """Requests in flight and tokens generated - the model's own account."""
     try:
         with urllib.request.urlopen(METRICS, timeout=2) as r:
             text = r.read().decode("utf-8", "replace")
@@ -75,7 +77,6 @@ def metrics():
 
 
 def drive_alerting():
-    """A drive alert is a human matter, so it outranks everything else."""
     rc, out = run(["anvil-health", "report"], timeout=60)
     if rc != 0:
         return False
@@ -85,8 +86,24 @@ def drive_alerting():
     return False
 
 
+def signal_colour():
+    """A colour the agent asked for, with an expiry, honoured for a few seconds.
+
+    The agent may ask to be noticed; it may not take the lights over. Anything with
+    a deadline is a message, not a state.
+    """
+    try:
+        with open(SIGNAL) as f:
+            colour, expiry = f.read().split()
+        if float(expiry) > time.time() and len(colour) == 6:
+            return colour.upper()
+    except Exception:
+        pass
+    return None
+
+
 def apply_colour(hex_rgb):
-    rc, out = run([ORGB] + DEVICE + ["-c", hex_rgb], timeout=15)
+    rc, _ = run([ORGB] + DEVICE + ["-c", hex_rgb], timeout=15)
     return rc == 0
 
 
@@ -95,8 +112,7 @@ def main():
         print("OpenRGB not found at " + ORGB, file=sys.stderr)
         return 1
 
-    last_sent = None
-    last_sent_at = 0.0
+    last_sent, last_sent_at, last_logged = None, 0.0, None
     phase = 0
     last_tokens = None
     REASSERT_SECONDS = 10
@@ -105,39 +121,36 @@ def main():
     while True:
         phase ^= 1
         busy, tokens = metrics()
+        flash = signal_colour()
 
-        if drive_alerting():
-            colour = ALERT_A if phase else ALERT_B
+        if flash:
+            colour, state = flash, "signal"
+        elif drive_alerting():
+            colour = COLOURS["alert"][phase]
             state = "alert"
-        elif not model_active():
-            colour = ASLEEP_A if phase else ASLEEP_B
+        elif not service_active("llama-server"):
+            colour = COLOURS["asleep"][phase]
             state = "asleep"
-        elif busy > 0 or (last_tokens is not None and tokens > last_tokens):
-            colour = BUSY_A if phase else BUSY_B
+        elif busy > 0 or service_active("anvil-nightly") or \
+                (last_tokens is not None and tokens > last_tokens):
+            colour = COLOURS["busy"][phase]
             state = "busy"
         else:
-            colour = AWAKE_A if phase else AWAKE_B
-            state = "awake"
+            # Listening, nothing in flight, no agent task: ready for a human.
+            colour = COLOURS["ready"][phase]
+            state = "ready"
 
         last_tokens = tokens
 
-        # Write when the colour changes, and re-assert it periodically.
-         #
-         # One write is not enough on this hardware. The firmware effect reclaims
-         # the LEDs after a power cycle, and a write issued immediately after the
-         # service starts was silently lost - the case stayed red while the log
-         # said cyan. Re-asserting costs one HID write every ten seconds and makes
-         # the lighting self-healing, which is the only version of this worth
-         # running unattended.
         now = time.time()
         changed = colour != last_sent
         stale = (now - last_sent_at) >= REASSERT_SECONDS
-
         if changed or stale:
             ok = apply_colour(colour)
-            if changed or not ok:
+            if state != last_logged:
                 print("%s  %s  %s%s" % (time.strftime("%H:%M:%S"), state, colour,
                                         "" if ok else "  (write failed)"), flush=True)
+                last_logged = state
             last_sent = colour if ok else None
             if ok:
                 last_sent_at = now

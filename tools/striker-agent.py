@@ -68,6 +68,7 @@ Tools:
   {"tool": "lessons", "args": {"count": 5}}                          # what you learned before
   {"tool": "remember", "args": {"task": "...", "tried": "...", "observed": "...", "conclusion": "..."}}
   {"tool": "request", "args": {"capability": "...", "why": "..."}}      # ask a human for more; never self-granted
+  {"tool": "lamps", "args": {"colour": "FFFFFF", "seconds": 5}}      # brief flash to get attention
 
 Be brief: your final answer must be under 60 words. Do not invent results. If a
 tool returns something unexpected, report it rather than guessing what it would
@@ -226,6 +227,7 @@ TOOL_CAPABILITY = {
     "lessons": "read_lessons",
     "remember": "write_lessons",
     "request": "request_capability",
+    "lamps": "control_lamps",
 }
 
 
@@ -254,6 +256,33 @@ def _cap_log(tool, capability, outcome):
 
 REQ_FILE = "/srv/anvil-data/requests/requests.jsonl"
 CURRENT_TASK = {"text": ""}
+
+
+LAMPS_SIGNAL = "/run/anvil-lamps/signal"
+
+
+def tool_lamps(args):
+    """Ask the case lights to show a colour briefly.
+
+    A signal with a deadline, not control of the lights: the lamps service owns
+    them and honours this for the requested seconds, then returns to showing real
+    state. An agent that could take the lights over could also hide them.
+    """
+    colour = (args.get("colour") or "").strip().lstrip("#").upper()
+    try:
+        seconds = int(args.get("seconds", 5))
+    except Exception:
+        seconds = 5
+    if len(colour) != 6 or any(c not in "0123456789ABCDEF" for c in colour):
+        return "refused: colour must be six hex digits, e.g. FFFFFF"
+    seconds = max(1, min(30, seconds))
+    try:
+        os.makedirs(os.path.dirname(LAMPS_SIGNAL), exist_ok=True)
+        with open(LAMPS_SIGNAL, "w") as f:
+            f.write("%s %d\n" % (colour, int(time.time()) + seconds))
+    except Exception as exc:
+        return "could not signal: %r" % (exc,)
+    return "signalling %s for %d second(s), then the lights return to real state" % (colour, seconds)
 
 
 def tool_request(args):
@@ -438,7 +467,7 @@ TOOLS = {"list_dir": tool_list_dir, "read_file": tool_read_file,
          "hardware": tool_hardware, "drive_health": tool_drive_health,
          "speak": tool_speak, "fetch": tool_fetch,
          "lessons": tool_lessons, "remember": tool_remember,
-         "request": tool_request}
+         "request": tool_request, "lamps": tool_lamps}
 
 
 def ask(messages):
