@@ -6,13 +6,19 @@ Builds a partitioned hard-disk image with mkbootdisk.py, boots it in QEMU, boots
 floppy image with the same build, and compares the two serial logs.
 
 The claim being tested is narrow and exact: **ANVIL behaves identically whichever
-medium it was booted from.** Anything that differs has to be one of four known lines,
-each of which is a statement about the boot device rather than about the kernel:
+medium it was booted from.** Anything that differs has to be one of the known items
+below, each of which is a statement about the boot device rather than about the kernel:
 
     line 0        the boot path marker      C = CHS fallback, L = extended LBA reads
     the drive     boot drive, 0x00 floppy  0x80 first hard disk
     log.flush     the BIOS write attempt    still fails on both, and its hash includes
                                             the drive number it tried to write to
+
+One line can also appear on only one medium at all - a firmware disk read is only
+attempted when the boot drive is 0x80 or above (M24), so the floppy boot cannot print
+it. Those are compared as *removed*, not as tolerated in place: each line is stripped
+from both logs before anything is compared, which keeps the two sides aligned, and a
+line that appears in both logs is rejected - it would not be about the medium.
 
 Anything else that differs is a failure, and so is a missing store hash: a boot that
 reaches the shell but writes a different record store is worse than one that does not
@@ -43,6 +49,14 @@ ALLOWED_PREFIXES = {
     "log: flushing drive=": "the same drive number, printed as the BIOS flush target",
     "evt id=log.flush": "its checksum covers the drive byte it tried to write, so it must differ",
 }
+# Lines that a medium can print and the other cannot print at all, because the code that
+# emits them is gated on the drive number. These are removed from both logs before the
+# line-by-line comparison, so one inserted line cannot shift everything after it into a
+# false failure. Each prefix is a promise that the line says something about the medium;
+# a line matching one of these prefixes is also required NOT to appear in both logs.
+MEDIUM_ONLY = {
+    "bios read:": "a firmware disk read is only attempted at drive 0x80 and up (M24)",
+}
 # Lines that must be present in *both* logs: the store's own verdict.
 REQUIRED = ("store: verify ok 64/64", "store: replay identical", "block:")
 
@@ -68,6 +82,24 @@ def read_log(path: str) -> list[str]:
             return handle.read().splitlines()
     except OSError:
         return []
+
+
+def medium_prefix(line: str) -> str | None:
+    for prefix in MEDIUM_ONLY:
+        if line.startswith(prefix):
+            return prefix
+    return None
+
+
+def strip_medium_only(lines: list[str], label: str, removed: dict[str, list[str]]) -> list[str]:
+    kept = []
+    for line in lines:
+        prefix = medium_prefix(line)
+        if prefix is None:
+            kept.append(line)
+        else:
+            removed.setdefault(prefix, []).append("%s: %s" % (label, line))
+    return kept
 
 
 def main() -> int:
@@ -108,6 +140,15 @@ def main() -> int:
         return 1
 
     problems = []
+    # Remove the lines only one medium can print, so the two sides line up again.
+    removed: dict[str, list[str]] = {}
+    floppy = strip_medium_only(floppy, "floppy", removed)
+    disk = strip_medium_only(disk, "disk", removed)
+    for prefix, hits in sorted(removed.items()):
+        if len(hits) > 1:
+            problems.append("%r is listed as medium-only but appears %d times (%s); "
+                            "it is not about the medium"
+                            % (prefix, len(hits), "; ".join(hits)))
     if len(floppy) != len(disk):
         problems.append("log lengths differ: %d (floppy) vs %d (disk)"
                         % (len(floppy), len(disk)))
@@ -147,6 +188,12 @@ def main() -> int:
           % (len(ALLOWED), len(ALLOWED_PREFIXES)))
     for prefix, why in ALLOWED_PREFIXES.items():
         print("  %-22s %s" % (prefix, why))
+    print("medium-only lines removed before comparing: %d"
+          % sum(len(hits) for hits in removed.values()))
+    for prefix, why in MEDIUM_ONLY.items():
+        stopped = removed.get(prefix, [])
+        print("  %-22s %s" % (prefix, why))
+        print("  %-22s %s" % ("", ", ".join(stopped) if stopped else "absent from both logs"))
     print("unexpected differences: %d" % len(problems))
     for problem in problems:
         print("  - " + problem)
