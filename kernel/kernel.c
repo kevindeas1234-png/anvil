@@ -70,6 +70,11 @@ typedef struct {
     u32 addr;       /* physical address of the entries   */
     u32 mem_kb;     /* conventional memory from int 12h  */
     u32 drive;      /* BIOS drive number we were booted from (M24) */
+    u32 fb_addr;    /* linear framebuffer address, 0 = none (M27)     */
+    u32 fb_pitch;   /* bytes per scanline                            */
+    u32 fb_w;       /* pixels across                                 */
+    u32 fb_h;       /* pixels down                                   */
+    u32 fb_bpp;     /* bits per pixel, expect 32                     */
 } boot_info;
 
 typedef struct {
@@ -573,6 +578,39 @@ static void pit_start(void)
 }
 
 /* --- E820 -------------------------------------------------------------- */
+/* What the firmware said it could give us for a screen (M27, step 1).
+ *
+ * Reported, not used: the mode is not set yet, because switching to graphics would blank
+ * the text console this kernel still writes to. The point of this record is that the
+ * question "is there a linear framebuffer here, and what shape is it" now has an answer in
+ * the log, on any machine, before a single pixel is drawn. */
+static void report_video(const boot_info *bi)
+{
+    print("video: ");
+    if (bi->fb_addr) {
+        print("fb 0x");
+        put_hex(bi->fb_addr);
+        print(" ");
+        put_dec(bi->fb_w);
+        print("x");
+        put_dec(bi->fb_h);
+        print("x");
+        put_dec(bi->fb_bpp);
+        print(" pitch ");
+        put_dec(bi->fb_pitch);
+        print(" (probed, not yet activated)\r\n");
+    } else {
+        print("no linear framebuffer - VGA text only\r\n");
+    }
+    evt_begin("boot.video");
+    evt_str("mode", bi->fb_addr ? "fb" : "vga");
+    evt_u32("width", bi->fb_w);
+    evt_u32("height", bi->fb_h);
+    evt_u32("bpp", bi->fb_bpp);
+    evt_u32("pitch", bi->fb_pitch);
+    evt_end();
+}
+
 static void report_e820(const boot_info *bi)
 {
     const e820_entry *entries = (const e820_entry *)bi->addr;
@@ -1202,6 +1240,7 @@ void kmain(u32 boot_info_addr)
     print("pit: started\r\n");
 
     report_e820(bi);
+    report_video(bi);
     vga_step(8);
     vga_note("e820");
     enable_paging();

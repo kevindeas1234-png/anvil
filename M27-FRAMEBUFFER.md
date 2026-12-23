@@ -1,6 +1,10 @@
 # M27 — the machine can draw on any screen
 
-**Status:** specification. Nothing implemented.
+**Status:** in progress. **Step 1 done (2026-12-24):** the firmware is asked for a linear framebuffer and answers - `video: fb 0xfd000000 1024x768x24 pitch 3072 (probed, not yet activated)` in QEMU, with `evt id=boot.video` recording mode/width/height/bpp/pitch, and the VGA text console still working (suite passes, every hash unchanged).
+
+**The mode is deliberately NOT set yet.** Asking the firmware for a graphics mode switches the screen away from text this instant, and the kernel still writes its console to `0xB8000` - the screen would go black until the blitter exists. Next: font table, blitter, `con_putc` split, then the switch, verified by screenshot at 1024x768.
+
+**One fault worth carrying forward:** a BIOS call does not preserve segment registers. The first version set `ES=0` once for two `INT 10h` calls, and the second wrote its mode block to a garbage address - the kernel then hung at the record store, thousands of instructions from the cause. SYMPTOMS row 80.
 **Depends on:** M14 (boot), the VGA text console from 0.1.2.
 **Sandbox:** unchanged. `-snapshot`, file-backed images, no NIC.
 

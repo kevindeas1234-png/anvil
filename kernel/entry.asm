@@ -19,6 +19,8 @@ KERNEL_BASE equ 0x10000           ; where this image is linked
 BOOT_INFO   equ 0x7000
 E820_BUF    equ 0x8000
 E820_MAX    equ 32
+VBE_CTRL    equ 0x8400            ; VBE controller info buffer (512 bytes)
+VBE_MODE    equ 0x8800            ; VBE mode info buffer (256 bytes)
 
 _start:
     cli
@@ -132,6 +134,73 @@ _start:
     movzx eax, word [es:0x0413]    ; conventional KB from the BIOS data area
     mov [es:di + 8], eax
     ; +12 was written at entry, before the memory map was collected.
+
+    ; ---- video: what the firmware could give us (M27, step 1) -------------
+    ;
+    ; boot_info +16..+35 carry the framebuffer's address, pitch, size and depth. Zeros mean
+    ; "no linear framebuffer available", and the kernel keeps the VGA text console it has.
+    ;
+    ; THE MODE IS NOT SET HERE, deliberately. Asking INT 10h 4F02h for a graphics mode
+    ; switches the screen away from text this instant, and the kernel still writes its
+    ; console to 0xB8000 - the screen would go black until the blitter exists. This step
+    ; answers "what could we have", which is verifiable over serial. The switch happens in
+    ; the commit that can draw.
+    xor ax, ax
+    mov es, ax
+    mov di, BOOT_INFO
+    mov dword [es:di + 16], 0
+    mov dword [es:di + 20], 0
+    mov dword [es:di + 24], 0
+    mov dword [es:di + 28], 0
+    mov dword [es:di + 32], 0
+
+    ; ES AND DS ARE SET BEFORE EVERY BIOS CALL, not once. A BIOS call does not promise to
+    ; preserve your segment registers, and the first version of this code assumed it did:
+    ; after INT 10h 4F00h, ES no longer pointed at zero, so 4F01h wrote its 256-byte mode
+    ; information block wherever ES:DI happened to point. The kernel then hung many
+    ; thousands of instructions later, at the record store, with nothing in the log to say
+    ; why - the fault was three segments away from its symptom.
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov dword [VBE_CTRL], 'VBE2'
+    mov di, VBE_CTRL
+    mov ax, 0x4F00
+    int 0x10
+    cmp ax, 0x004F
+    jne .no_vbe
+    cmp dword [VBE_CTRL], 'VESA'
+    jne .no_vbe
+
+    ; Mode 0x118 is 1024x768x32, which every VBE implementation has had for twenty years.
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov cx, 0x0118
+    mov di, VBE_MODE
+    mov ax, 0x4F01
+    int 0x10
+    cmp ax, 0x004F
+    jne .no_vbe
+    mov ax, [VBE_MODE + 0x00]       ; ModeAttributes
+    test ax, 0x0080                 ; linear framebuffer available?
+    jz .no_vbe
+
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov di, BOOT_INFO
+    mov eax, [VBE_MODE + 0x28]          ; PhysBasePtr
+    mov [es:di + 16], eax
+    movzx eax, word [VBE_MODE + 0x10]   ; BytesPerScanLine
+    mov [es:di + 20], eax
+    movzx eax, word [VBE_MODE + 0x12]   ; XResolution
+    mov [es:di + 24], eax
+    movzx eax, word [VBE_MODE + 0x14]   ; YResolution
+    mov [es:di + 28], eax
+    movzx eax, byte [VBE_MODE + 0x19]   ; BitsPerPixel
+    mov [es:di + 32], eax
+.no_vbe:
 
     mov al, 'C'
     call beacon16
