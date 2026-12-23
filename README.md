@@ -1,9 +1,10 @@
 # ANVIL
 
-A small 32-bit x86 kernel that boots from a floppy image in QEMU and talks to a
-virtio disk. Every claim in this README is checked by a script against the kernel's
-own serial output, and the hashes it reports are compared with hashes computed
-independently on the host.
+A small 32-bit x86 kernel that boots from a floppy image **or from a partitioned hard
+disk** — both verified, byte-identical apart from the boot path itself — and talks to a
+virtio disk in the emulator or to a real AHCI controller on metal. Every claim in this
+README is checked by a script against the kernel's own serial output, and the hashes it
+reports are compared with hashes computed independently on the host.
 
 It is not a usable operating system. It is a working kernel with a test harness that
 refuses to flatter it.
