@@ -112,6 +112,12 @@ class Console(tk.Tk):
         self.audit_btn = ttk.Button(arow, text="Audit tail", command=self.audit)
         self.audit_btn.pack(side="left")
 
+        # Copying text out of a window should not require knowing a keyboard
+        # shortcut. These put the whole pane on the clipboard in one click, and the
+        # right-click menus handle selections.
+        ttk.Button(arow, text="Copy output", command=lambda: self.copy_text(self.output, "output")).pack(side="right")
+        ttk.Button(arow, text="Copy status", command=lambda: self.copy_text(self.status, "status")).pack(side="right", padx=6)
+
         out = ttk.LabelFrame(self, text="output")
         out.pack(fill="both", expand=True, **pad)
         self.output = tk.Text(out, wrap="word", font=("Consolas", 9))
@@ -122,6 +128,79 @@ class Console(tk.Tk):
 
         self.state = ttk.Label(self, text="idle", anchor="w")
         self.state.pack(fill="x", padx=8, pady=(0, 6))
+
+        self._menus()
+
+    def _menus(self):
+        """Right-click menus: copy a selection, copy everything, paste, clear."""
+        def menu_for(widget, paste=False):
+            m = tk.Menu(widget, tearoff=0)
+            m.add_command(label="Copy selection", command=lambda: self.copy_selection(widget))
+            m.add_command(label="Copy everything", command=lambda: self.copy_text(widget, widget.winfo_name()))
+            if paste:
+                m.add_command(label="Paste", command=lambda: self.paste_into(widget))
+            m.add_separator()
+            if paste:
+                m.add_command(label="Clear", command=lambda: widget.delete(0, "end"))
+            else:
+                m.add_command(label="Clear", command=lambda: self.clear_pane(widget))
+
+            def show(event):
+                try:
+                    m.tk_popup(event.x_root, event.y_root)
+                finally:
+                    m.grab_release()
+            return show
+
+        self.output.bind("<Button-3>", menu_for(self.output))
+        self.status.bind("<Button-3>", menu_for(self.status))
+        self.prompt.bind("<Button-3>", menu_for(self.prompt, paste=True))
+
+        # Ctrl+C and Ctrl+V explicitly, in every text area.
+        for w in (self.output, self.status):
+            w.bind("<Control-c>", lambda _e, w=w: self.copy_selection(w))
+        self.prompt.bind("<Control-v>", lambda _e: self.paste_into(self.prompt))
+
+    def copy_selection(self, widget):
+        try:
+            text = widget.get("sel.first", "sel.last")
+        except tk.TclError:
+            text = ""
+        if not text:
+            self.set_state("nothing selected - use Copy everything, or right-click")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.set_state("copied %d characters to the clipboard" % len(text))
+
+    def copy_text(self, widget, label="pane"):
+        text = widget.get("1.0", "end").strip()
+        if not text:
+            self.set_state("%s is empty" % label)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.set_state("copied %s (%d characters) to the clipboard" % (label, len(text)))
+
+    def paste_into(self, widget):
+        try:
+            text = self.clipboard_get()
+        except tk.TclError:
+            self.set_state("clipboard is empty")
+            return
+        widget.insert("end", text)
+        self.set_state("pasted %d characters" % len(text))
+
+    def clear_pane(self, widget):
+        # The status pane is read-only; editing it needs the lock lifted first, and
+        # putting it back afterwards. A widget that can be cleared but not
+        # refilled would be worse than one that refuses.
+        was = str(widget.cget("state"))
+        try:
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+        finally:
+            widget.configure(state=was)
 
     # ----------------------------------------------------------------- utils
     def log(self, text):
