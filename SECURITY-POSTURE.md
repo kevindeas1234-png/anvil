@@ -40,10 +40,17 @@ ss -tlnp        on the node, at any time
 
 ## What is NOT protected — read this part twice
 
-1. **The router.** The firewall protects the node from the *internet* only if the
-   router is not forwarding ports to it. Check the router for port forwarding and
-   turn **UPnP off**. Until that is checked, everything above is LAN-only by
-   assumption, not by proof.
+1. **The router.** **UPnP is off** (confirmed 2026-12-23), which removes the way a
+   device on the LAN - or malware on one - can open a port by asking the router.
+   Worth checking the router's *port forwarding* list once, by eye, for anything
+   added by hand.
+
+   Even so, the firewall is the real barrier and it does not depend on the router:
+   ports 22 and 8090 accept connections whose source address is in
+   `192.168.0.0/24` **only**. Traffic arriving through a forwarded port carries an
+   internet source address, so it is dropped before sshd or the web console ever
+   see it. Forwarding the ports would not expose them; it would only produce
+   dropped packets and a red case light.
 2. **Physical access.** Anyone who can plug in a stick can boot ANVIL, or any
    Linux, and read the disks. A BIOS password would help; it also fights the
    USB-boot testing this project depends on. Not set, deliberately, and worth
