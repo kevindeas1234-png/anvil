@@ -1,0 +1,19 @@
+[Unit]
+Description=ANVIL web console - the phone-sized view of node-0001
+Documentation=file:///usr/local/bin/anvil-web
+After=llama-server.service network-online.target
+Wants=llama-server.service
+
+[Service]
+Type=simple
+# root: it answers capability requests by calling anvil-requests, which edits
+# /etc/anvil/capabilities.json. The five actions are fixed in the program; this is
+# not a shell.
+ExecStart=/usr/bin/python3 /usr/local/bin/anvil-web
+Restart=always
+RestartSec=5
+# A token is required for every request, HTTPS only, and every request is logged.
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
