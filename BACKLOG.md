@@ -61,6 +61,17 @@ kernel can write to its own medium, any journal would live and die with the emul
 a later session can resume from the medium alone.
 **Spec:** `M29-JOURNAL.md`.
 
+### [ ] M24 - boot from its own disk, and keep the store on it
+Half done: **ANVIL boots from a partitioned hard disk** (`tools/mkbootdisk.py`, verified
+against a floppy boot — identical log apart from the boot path marker and the drive
+number). What remains is the collision: `block.c` prefers AHCI, so a disk ANVIL boots
+from is also the disk the store targets, and formatting it would overwrite LBA 0 — the
+boot sector — on first boot.
+**Pass:** boot from the disk, write records, power off, boot again from the same disk,
+find them; LBA 0 unchanged. Needs a `STORE_BASE` so one disk holds boot sector, kernel
+and store without overlap.
+**Spec:** `M24-BIOS-CALLER.md`, section "The boot half".
+
 ### [ ] M21 - the capability table (was 0.3.0 in the ladder)
 A grant table the kernel owns: capability plus bound, checked per request, refusals recorded.
 **Pass:** a plugin granted only console.write is refused storage.write, and the refusal appears as an
