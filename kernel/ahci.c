@@ -137,6 +137,7 @@ static int g_ports_present, g_ports_started;
 static u32 g_first_ssts;   /* raw SSTS of the first implemented port */
 static u32 g_last_is, g_last_tfd, g_last_serr;   /* what the last command saw */
 static u32 g_id0, g_id1;                         /* first words of the identify block */
+static u32 g_w10, g_w11, g_w27, g_w28;           /* the words the serial and model come from */
 
 #define ATA_IDENTIFY      0xEC
 #define ATA_READ_DMA_EXT  0x25
@@ -685,8 +686,13 @@ int ahci_test(void)
          * and they travel in the panic line so a photograph cannot lose them. */
         {
             u32 *w = (u32 *)AHCI_BUF;
+            u16 *ww = (u16 *)AHCI_BUF;
             g_id0 = w[0];
             g_id1 = w[1];
+            g_w10 = ww[10];
+            g_w11 = ww[11];
+            g_w27 = ww[27];
+            g_w28 = ww[28];
             print("ahci: id words=0x");
             put_hex(g_id0);
             print(" 0x");
@@ -890,6 +896,10 @@ u32 ahci_first_ssts(void) { return g_first_ssts; }
 u32 ahci_last_is(void) { return g_last_is; }
 u32 ahci_id0(void) { return g_id0; }
 u32 ahci_id1(void) { return g_id1; }
+u32 ahci_w10(void) { return g_w10; }
+u32 ahci_w11(void) { return g_w11; }
+u32 ahci_w27(void) { return g_w27; }
+u32 ahci_w28(void) { return g_w28; }
 u32 ahci_last_tfd(void) { return g_last_tfd; }
 u32 ahci_last_serr(void) { return g_last_serr; }
 
