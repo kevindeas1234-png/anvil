@@ -202,10 +202,24 @@ bug a green test suite could have caught.
 
 ### The storage half, on metal (M30)
 
-Since 2026-12-22 there is a polled AHCI driver, and on a real A520 board it does the part that
-matters: it finds the controller by PCI class, finds the drive, and starts the port. What it does not
-yet do is write to it. `M30-AHCI.md` records exactly where it stops, and the list of faults below is
-why that document exists.
+Since 2026-12-23 the storage half works on metal. A polled AHCI driver finds the controller by PCI
+class, finds the drive, identifies it, and writes the record store to it - no BIOS calls, no Linux in
+the path.
+
+Verified by powering the machine off and reading the disk afterwards with
+[`tools/rawstore_check.py`](tools/rawstore_check.py), the reference implementation written before the
+kernel so it could not be shaped to agree with it:
+
+```
+YES: magic ANVILRS1 present - a store was written here
+store: superblock count=64 fnv=0x661fc21c ok
+store: rec0  fnv=0x23f9753d seq=1
+store: rec63 fnv=0x2976596b seq=64
+store: verify ok 64/64
+```
+
+Those three hashes are the same ones QEMU produces for the same kernel. `M30-AHCI.md` records how it
+was got there, and the table below is why that document exists at all.
 
 Five defects so far were visible only on metal, every one of them something QEMU does for you without
 saying so:
@@ -250,11 +264,11 @@ can read or argue with.
 Stated plainly, because a kernel README that implies more than it does wastes everyone's
 time:
 
-- **No working storage driver on real hardware yet.** There is a polled AHCI driver that
-  finds the controller and the drive on a real A520 board; identification and the write path are not
-  finished there, so the record store still runs only in QEMU. There is no NVMe, no USB and no
-  filesystem driver. [`DRIVER-LIST.md`](DRIVER-LIST.md) explains why one machine's driver inventory
-  is a fingerprint rather than a plan.
+- **One storage driver, and no filesystem.** There is a polled AHCI driver that writes the record
+  store to a real disk - one port, one command at a time, no queueing, no error recovery beyond
+  reporting the task-file error bit, and tested on exactly one board. There is no NVMe, no USB and no
+  filesystem driver. [`DRIVER-LIST.md`](DRIVER-LIST.md) explains why one machine's driver inventory is
+  a fingerprint rather than a plan.
 - **No userspace.** There are no processes, no `fork`, no syscalls, no privilege rings
   beyond ring 0.
 - **One address space, 32-bit.** The identity map is fixed; there is no per-process

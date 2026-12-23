@@ -148,11 +148,41 @@ store: superblock count=1229146438 fnv=0x54204c41 INVALID
 
 A verifier that cannot report a negative proves nothing; this one does, on demand.
 
+## It works on metal
+
+On 2026-12-23, on a Gigabyte A520I AC with a WD5000AAKX on port 1, ANVIL booted from a USB stick,
+found the controller, identified the drive, and wrote its record store to it - no BIOS calls and no
+Linux in the path. The machine was then powered off, booted back into Linux, and the disk was read by
+`tools/rawstore_check.py`, which was written before the kernel:
+
+```
+YES: magic ANVILRS1 present - a store was written here
+store: superblock count=64 fnv=0x661fc21c ok
+store: rec0  fnv=0x23f9753d seq=1
+store: rec63 fnv=0x2976596b seq=64
+store: orphan ignored at rec 64
+store: verify ok 64/64
+```
+
+Every hash matches the emulator's for the same kernel. That is the first claim in this project that
+could only have been made on real hardware: persistence, verified after a power cycle, by something
+other than the thing that wrote it.
+
+The panic block's report from that boot, which is how it was established without a serial port:
+
+```
+panic: disk ahci=1 port=1 block=ahci store=64
+panic: seen=WD-WCC2ENZX8CH1 want=WD-WCC2ENZX8CH1
+```
+
 ## What is still not true
 
-* **The store runs on AHCI, but only in an emulator.** Emulated AHCI on two hosts is a weaker claim
-  than the rest of the kernel makes, and the two-boot test on metal has not been run. Until boot 2 can
-  find what boot 1 wrote, "ANVIL persists on metal" is still false.
-* One port, one command, no queuing, no error recovery beyond reporting the task-file error bit.
-* Not tested on metal. It has run on two emulated AHCI controllers, which is a weaker claim than the
-  kernel's other milestones make.
+* **Persistence is fixed-size.** The store is 4092 slots; nothing compacts or rewrites it yet, so a
+  long-lived machine fills its medium and stops. M29's journal is the structure that has to solve
+  that, and it does not exist yet.
+* One port, one command at a time, no queuing, and no error recovery beyond reporting the task-file
+  error bit. A disk that fails mid-run is reported, not recovered from.
+* Tested on one board, one controller and two drives. NVMe is a different driver entirely and does not
+  exist.
+* The serial guard is a compile-time constant, so replacing a disk means rebuilding the image. That is
+  a real cost, and the right trade against a kernel that writes to whatever it finds first.

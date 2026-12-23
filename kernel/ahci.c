@@ -399,26 +399,40 @@ static int port_start(u32 abar, u32 port, int use_comreset)
     return -1;
 }
 
-/* Copy the model string out of an IDENTIFY DEVICE response: words 27..46,
- * two characters per word, low byte first. */
+/* Copy an ATA string field: two characters per word, FIRST character in the
+ * HIGH byte of each little-endian word.
+ *
+ * Both ends are trimmed of spaces, and that is not tidiness. Node-0001's Seagate
+ * reports its serial field LEFT-padded - words 10 and 11 are 0x2020, two spaces -
+ * and a parser that stops at the first space therefore returns an empty string.
+ * On metal that showed as `seen=-` with a perfectly good IDENTIFY block behind
+ * it: the drive was answering and the reader was giving up on the padding. */
+static void ata_string(u16 *words, u32 first, u32 last, char *out, u32 out_len)
+{
+    char raw[64];
+    u32 i, n = 0, start = 0, end;
+
+    for (i = first; i <= last && n + 1 < sizeof(raw); i++) {
+        raw[n++] = (char)((words[i] >> 8) & 0xFF);
+        raw[n++] = (char)(words[i] & 0xFF);
+    }
+    raw[n] = '\0';
+
+    while (start < n && (raw[start] == ' ' || raw[start] == '\0'))
+        start++;
+    end = n;
+    while (end > start && (raw[end - 1] == ' ' || raw[end - 1] == '\0'))
+        end--;
+
+    n = 0;
+    while (start < end && n + 1 < out_len)
+        out[n++] = raw[start++];
+    out[n] = '\0';
+}
+
 static void identify_model(u32 buf, char *out, u32 out_len)
 {
-    u16 *words = (u16 *)buf;
-    u32 i, at = 0;
-
-    /* ATA string fields are big-endian inside each little-endian word: the
-     * FIRST character is in the HIGH byte. Reading low byte first produced
-     * "EQUMH RADDSI K" for a drive whose label is "QEMU HARDDISK" - the pairs
-     * were reversed, which is the classic ATA byte-swap mistake. */
-    for (i = 27; i <= 46 && at + 1 < out_len; i++) {
-        out[at++] = (char)((words[i] >> 8) & 0xFF);
-        out[at++] = (char)(words[i] & 0xFF);
-    }
-    out[at] = '\0';
-
-    /* the field is space padded; trim the end */
-    while (at > 0 && (out[at - 1] == ' ' || out[at - 1] == '\0'))
-        out[--at] = '\0';
+    ata_string((u16 *)buf, 27, 46, out, out_len);
 }
 
 /* --- the selftest ------------------------------------------------------ */
@@ -710,17 +724,8 @@ int ahci_test(void)
             g_capacity = lba48 ? lba48
                                : ((u64)words[60] | ((u64)words[61] << 16));
 
-            /* serial: words 10..19, big-endian inside each word, space padded */
-            for (k = 0; k < 20; k++) {
-                u16 w = words[10 + (k >> 1)];
-                char c = (char)((k & 1) ? (w & 0xFF) : ((w >> 8) & 0xFF));
-                g_serial[k] = (c == ' ') ? '\0' : c;
-                if (c == ' ') break;
-            }
-            g_serial[20] = '\0';
-            g_serial[21] = '\0';
-            g_serial[22] = '\0';
-            g_serial[23] = '\0';
+            /* serial: words 10..19, trimmed of spaces at both ends */
+            ata_string(words, 10, 19, g_serial, sizeof(g_serial));
 
             for (k = 0; model[k] && k < sizeof(g_model) - 1; k++)
                 g_model[k] = model[k];
