@@ -1,0 +1,38 @@
+#!/bin/sh
+# anvil-say - the node speaks through its own speakers.
+#
+#   anvil-say "the test passed"
+#   ANVIL_RATE=1.2 anvil-say "slower"
+#
+# Piper with a neural voice, played to the motherboard's analog output. This is
+# the machine's own voice: no network, no cloud, and it works when nobody is
+# sitting at a keyboard - which is the entire point of a resident agent.
+#
+# The output was chosen by experiment: HDMI produced no sound on the screen this
+# node is attached to, the green jack did.
+set -eu
+
+VOICE=${ANVIL_VOICE:-/opt/piper/voices/en_GB-alan-medium.onnx}
+PIPER=${ANVIL_PIPER:-/opt/piper-venv/bin/piper}
+OUTPUT=${ANVIL_AUDIO:-plughw:1,0}
+RATE=${ANVIL_RATE:-1.0}
+
+[ -x "$PIPER" ] || { echo "anvil-say: piper not found at $PIPER" >&2; exit 2; }
+[ -f "$VOICE" ] || { echo "anvil-say: voice not found at $VOICE" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: anvil-say <text>" >&2; exit 2; }
+
+TMP=$(mktemp /tmp/anvil-say.XXXXXX.wav)
+
+printf '%s\n' "$*" | "$PIPER" -m "$VOICE" -c "$VOICE.json" \
+    --length-scale "$RATE" -f "$TMP" >/dev/null 2>&1 || {
+        echo "anvil-say: synthesis failed" >&2
+        rm -f "$TMP"
+        exit 3
+    }
+
+aplay -q -D "$OUTPUT" "$TMP" 2>/dev/null || {
+    echo "anvil-say: playback failed on $OUTPUT" >&2
+    rm -f "$TMP"
+    exit 4
+}
+rm -f "$TMP"
