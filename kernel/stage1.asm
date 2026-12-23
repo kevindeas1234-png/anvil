@@ -15,7 +15,10 @@
 [BITS 16]
 [ORG 0x7C00]
 
-KERNEL_SECTORS equ 96              ; 48 KB of kernel space (invariant 16: raise it as a pair)
+KERNEL_SECTORS equ 160             ; 80 KB of kernel space (invariant 16: raise it as a pair)
+; Raised from 96 on 2026-12-24 for M27: the font and the blitter pushed the image to 49,124
+; of 49,152 bytes - twenty-eight bytes of room. 160 sectors reaches 0x24000, well below the
+; 1 MB heap arena and the E820 buffer at 0x8000.
 CHUNK_SECTORS  equ 16              ; per AH=42h call: 8 KB, never crossing a segment
 CHUNKS         equ KERNEL_SECTORS / CHUNK_SECTORS
 

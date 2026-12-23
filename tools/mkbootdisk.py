@@ -34,7 +34,7 @@ import sys
 
 SECTOR = 512
 PART_START_LBA = 2048          # first sector of partition 1
-KERNEL_LIMIT = 96 * SECTOR     # must match KERNEL_SECTORS in stage1.asm
+KERNEL_LIMIT = 160 * SECTOR    # must match KERNEL_SECTORS in stage1.asm
 DEFAULT_SIZE_MIB = 64
 
 

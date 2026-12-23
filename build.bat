@@ -69,13 +69,18 @@ if errorlevel 1 goto fail
 echo [AOS] 4e/6 compiling block.c (dispatcher)
 "%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 -c "%OSROOT%kernel\block.c" -o "%OSROOT%build\block.o"
 echo [AOS] block exit=%errorlevel%
-if errorlevel 1 goto failed
-echo [AOS] compile store exit=0
-echo [AOS] compile virtio exit=%errorlevel%
+if errorlevel 1 goto fail
+rem The font is data, not code: 1.5 KB of pixels from tools\mkfont.py (M27).
+rem It is compiled like any other object so the linker places it in .rodata with
+rem everything else - a foreground image cannot read a file, so the font travels
+rem inside the kernel image or not at all.
+echo [AOS] 4f/6 compiling font8x16.c (generated data, M27)
+"%ZIG%" cc -target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx -msoft-float -O2 -c "%OSROOT%kernel\font8x16.c" -o "%OSROOT%build\font.o"
+echo [AOS] font exit=%errorlevel%
 if errorlevel 1 goto fail
 
 echo [AOS] 5/6 linking ELF at 0x10000
-"%ZIG%" cc -target x86-freestanding -nostdlib -Wl,-T,"%OSROOT%kernel\linker.ld" -o "%OSROOT%build\kernel.elf" "%OSROOT%build\entry.o" "%OSROOT%build\isr.o" "%OSROOT%build\bios.o" "%OSROOT%build\kernel.o" "%OSROOT%build\virtio.o" "%OSROOT%build\store.o" "%OSROOT%build\ahci.o" "%OSROOT%build\block.o"
+"%ZIG%" cc -target x86-freestanding -nostdlib -Wl,-T,"%OSROOT%kernel\linker.ld" -o "%OSROOT%build\kernel.elf" "%OSROOT%build\entry.o" "%OSROOT%build\isr.o" "%OSROOT%build\bios.o" "%OSROOT%build\kernel.o" "%OSROOT%build\virtio.o" "%OSROOT%build\store.o" "%OSROOT%build\ahci.o" "%OSROOT%build\block.o" "%OSROOT%build\font.o"
 echo [AOS] link exit=%errorlevel%
 if errorlevel 1 goto fail
 

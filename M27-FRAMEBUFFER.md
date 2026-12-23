@@ -2,7 +2,9 @@
 
 **Status:** in progress. **Step 1 done (2026-12-24):** the firmware is asked for a linear framebuffer and answers - `video: fb 0xfd000000 1024x768x24 pitch 3072 (probed, not yet activated)` in QEMU, with `evt id=boot.video` recording mode/width/height/bpp/pitch, and the VGA text console still working (suite passes, every hash unchanged).
 
-**The mode is deliberately NOT set yet.** Asking the firmware for a graphics mode switches the screen away from text this instant, and the kernel still writes its console to `0xB8000` - the screen would go black until the blitter exists. Next: font table, blitter, `con_putc` split, then the switch, verified by screenshot at 1024x768.
+**Step 2a done (2026-12-24):** the font is in the tree as generated data - `kernel/font8x16.c`, 95 glyphs of 8x16, compiled as its own object. Its generator is `tools/mkfont.py`, which was missing: the file cited a tool that did not exist, so the recipe could not be re-run or checked. The tool now documents the whole recipe (cell, offset, size, threshold) and re-renders; `--check` compares the table with a fresh render and exits **2** when it cannot - no Pillow, or no font file on the machine - rather than reporting a pass it has not earned. On this machine there is no font file, so exit 2 is the current honest state; the table stays the authority until a machine with the font re-runs it. SYMPTOMS row 81.
+
+**The mode is deliberately NOT set yet.** Asking the firmware for a graphics mode switches the screen away from text this instant, and the kernel still writes its console to `0xB8000` - the screen would go black until the blitter exists. Next: the blitter, `con_putc` split, then the switch, verified by screenshot at 1024x768.
 
 **One fault worth carrying forward:** a BIOS call does not preserve segment registers. The first version set `ES=0` once for two `INT 10h` calls, and the second wrote its mode block to a garbage address - the kernel then hung at the record store, thousands of instructions from the cause. SYMPTOMS row 80.
 **Depends on:** M14 (boot), the VGA text console from 0.1.2.
