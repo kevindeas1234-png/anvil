@@ -79,9 +79,14 @@ def local_hashes():
             rel = os.path.relpath(path, LOCAL).replace("\\", "/")
             try:
                 with open(path, "rb") as handle:
-                    out[rel] = hashlib.sha256(handle.read()).hexdigest()
+                    data = handle.read()
             except OSError:
                 continue
+            # Hash the CONTENT, not the line endings. This working tree is Windows and the
+            # node's copy is Unix, and the sync normalises endings deliberately - so a
+            # comparison of raw bytes reports every text file as different for ever after.
+            # Found by normalising the node and watching 47 files light up as "differs".
+            out[rel] = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
     return out
 
 
@@ -159,8 +164,19 @@ def main(argv):
         if tar.returncode != 0:
             print("tar failed: %s" % tar.stderr.decode("utf-8", "replace")[:300])
             return 2
-        result = ssh("tar -xf - -C %s && chown -R striker:striker %s && echo SYNCED"
-                     % (REMOTE, REMOTE), stdin_bytes=tar.stdout)
+        # Line endings matter on the far side and not on this one. A Windows working tree
+        # has CRLF, and a shell script synced with CRLF fails on Linux with
+        # "set: Illegal option -" - which is how the agent's ANVIL test broke on
+        # 2026-12-23, hours before the night shift that would have depended on it. So the
+        # copy on the node is normalised to LF as part of the sync, deliberately and
+        # visibly, rather than left as whatever the local disk happened to hold.
+        # A shell loop rather than a find with grouped -name patterns: no escaping to
+        # get wrong in a Python string, and the file list is explicit.
+        normalise = ("for f in $(find %s -type f); do case \"$f\" in "
+                     '*.sh|*.py|*.c|*.h|*.asm|*.md|*.json|*.bat|*.ld|*.txt) '
+                     "sed -i 's/\r$//' \"$f\";; esac; done" % REMOTE)
+        result = ssh("tar -xf - -C %s && %s && chown -R striker:striker %s && echo SYNCED"
+                     % (REMOTE, normalise, REMOTE), stdin_bytes=tar.stdout)
         print(result.stdout.decode("utf-8", "replace").strip())
         print(result.stderr.decode("utf-8", "replace").strip()[:300])
     finally:
