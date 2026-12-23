@@ -2,6 +2,11 @@
 
 **Status:** implemented 2026-12-24. `kernel/keyboard.c`, IRQ1 in `irq_handler`, the shell reading two
 producers, and `tools/human-check.py` to grade the result by typing at it.
+
+![ANVIL ready for a person: the prompt, the typed line, the record, the answer, and the prompt again](docs/human-prompt.png)
+
+*Typed on the machine's own keyboard through QEMU's `sendkey`, echoed on its own screen, answered,
+and waiting for the next command. No serial terminal and no second computer involved.*
 **Depends on:** the IRQ gates from 0.2.x (all sixteen vectors), the serial shell.
 **Sandbox:** unchanged, plus QEMU `sendkey` for automated typing.
 
@@ -52,6 +57,13 @@ script in CI.
    `irq_handler` and takes its own EOI; no `evt id=irq n=1` is produced.
 4. No regression: `test.bat` passes with no keyboard attached at all. **Met** - the graded suite is
    byte-identical, and a machine with no keyboard simply never fills the ring.
+
+## Ready means waiting, not finishing
+
+The self-test tail - ten ticks, a deliberate `#UD`, a halt - is the harness's, not the machine's. In a
+person-facing build all three are compiled out, so the boot ends where it should: at a prompt, with
+the cursor after it. `AOS_SELFTEST=0` is that build; the default keeps the tail for the suite. One
+`#if`, no fork, and both are run every session.
 
 ## The record changed shape, and why
 

@@ -101,11 +101,15 @@ def main() -> int:
     try:
         time.sleep(4.0)                       # boot, in an emulator, on a slow day
         typed = ["sendkey " + key for key in KEYS]
-        commands = typed + (["screendump logs/human.ppm"] if shot else [])
-        if not monitor(commands):
+        if not monitor(typed):
             print("[human] could not reach the QEMU monitor on port %d" % PORT)
             return 1
         time.sleep(1.5)                       # let the answer arrive
+        if shot:
+            # AFTER the answer, not with the keystrokes: a screenshot taken as the
+            # last key lands shows what was typed and none of what it did.
+            monitor(["screendump logs/human.ppm"], settle=0.2)
+            time.sleep(0.5)
         # Still alive? The machine must not have timed out, faulted or halted.
         alive = proc.poll() is None
         monitor(["quit"], settle=0.1)
