@@ -31,6 +31,7 @@ ORGB = "/opt/openrgb/squashfs-root/AppRun"
 DEVICE = ["-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
+STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
 
 # The scheme a person already knows from indicator lights:
 #
@@ -199,6 +200,14 @@ def main():
             state = "standby"
 
         last_tokens = tokens
+
+        # Publish the state so other things (the desktop console, a person with
+        # cat) can read what the lights are saying without decoding colours.
+        try:
+            with open(STATE_FILE, "w") as f:
+                f.write("%s %s %d\n" % (state, colour, int(time.time())))
+        except Exception:
+            pass
 
         now = time.time()
         changed = colour != last_sent

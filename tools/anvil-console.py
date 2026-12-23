@@ -65,10 +65,28 @@ class Console(tk.Tk):
 
         top = ttk.LabelFrame(self, text="node-0001  (192.168.0.233)")
         top.pack(fill="x", **pad)
-        self.status = tk.Text(top, height=10, wrap="word", font=("Consolas", 9))
+        # The lights, as a legend, with the one that is lit right now marked. The
+        # machine already publishes its state to /run/anvil-lamps/state, so this is
+        # a readout rather than a guess at what the colours might mean.
+        legend = ttk.Frame(top)
+        legend.pack(fill="x", padx=4, pady=(0, 2))
+        ttk.Label(legend, text="case lights:").pack(side="left")
+        self.chips = {}
+        for state, bg, fg, label in (
+                ("standby", "#0060ff", "white", "standby"),
+                ("working", "#00c000", "black", "working"),
+                ("waiting", "#ffa000", "black", "waiting for you"),
+                ("alert",   "#ff0000", "white", "alert"),
+                ("asleep",  "#2a1a10", "#ffd9a0", "asleep")):
+            chip = tk.Label(legend, text=" " + label + " ", bg=bg, fg=fg,
+                            font=("Segoe UI", 9), bd=1, relief="flat")
+            chip.pack(side="left", padx=3)
+            self.chips[state] = chip
+
+        ttk.Button(top, text="Refresh", command=self.refresh_status).pack(anchor="e", padx=4, pady=2)
+        self.status = tk.Text(top, height=9, wrap="word", font=("Consolas", 9))
         self.status.pack(fill="x", padx=4, pady=4)
         self.status.configure(state="disabled")
-        ttk.Button(top, text="Refresh", command=self.refresh_status).pack(anchor="e", padx=4, pady=2)
 
         ask = ttk.LabelFrame(self, text="ask the resident model")
         ask.pack(fill="x", **pad)
@@ -179,9 +197,10 @@ class Console(tk.Tk):
         # quotes through bash, ssh, Python and awk, and the first attempt was a
         # syntax error four layers deep. Parsing here costs three lines and cannot
         # be mis-quoted.
-        cmd = ('echo "--up--"; uptime -p; '
+        cmd = ('echo "--lights--"; cat /run/anvil-lamps/state 2>/dev/null || echo "unknown"; '
+               'echo "--up--"; uptime -p; '
                'echo "--model--"; systemctl is-active llama-server; '
-               'echo "--lights--"; systemctl is-active anvil-lamps; '
+               'echo "--lampsvc--"; systemctl is-active anvil-lamps; '
                'echo "--disk--"; df -h / | tail -1; '
                'echo "--report--"; anvil-health report')
 
@@ -209,14 +228,22 @@ class Console(tk.Tk):
                 continue
             sections.setdefault(current, []).append(line)
 
+        # the lit one, published by the lamps service
+        lamp_state = " "
+        for line in sections.get("lights", []):
+            parts = line.split()
+            if parts:
+                lamp_state = parts[0]
+                break
+
         lines = []
         up = " ".join(sections.get("up", [])).strip()
         if up:
             lines.append("up:     " + up)
-        for key in ("model", "lights"):
+        for key, label in (("model", "model"), ("lampsvc", "lights")):
             v = " ".join(sections.get(key, [])).strip()
             if v:
-                lines.append("%-7s %s" % (key + ":", "running" if v == "active" else v))
+                lines.append("%-7s %s" % (label + ":", "running" if v == "active" else v))
         disk = " ".join(sections.get("disk", [])).strip().split()
         if len(disk) >= 4:
             lines.append("root:   %s used of %s (%s free)" % (disk[2], disk[1], disk[3]))
@@ -235,13 +262,23 @@ class Console(tk.Tk):
             lines.append("drives:")
             for serial, verdict in verdicts:
                 lines.append("  %-18s %s" % (serial, verdict))
-        return "\n".join(lines) if lines else out
+        return ("\n".join(lines) if lines else out), lamp_state
+
+    def mark_lamp(self, lit):
+        """Mark which legend entry is lit: raised and bold, the rest flat."""
+        for state, chip in self.chips.items():
+            if state == lit:
+                chip.configure(relief="sunken", bd=2, font=("Segoe UI", 9, "bold"))
+            else:
+                chip.configure(relief="flat", bd=1, font=("Segoe UI", 9))
 
     def _show_status(self, ok, out):
         self.status.configure(state="normal")
         self.status.delete("1.0", "end")
         if ok:
-            self.status.insert("end", self.format_status(out))
+            text, lit = self.format_status(out)
+            self.status.insert("end", text)
+            self.mark_lamp(lit)
             if not self.state.cget("text").startswith("working"):
                 self.set_state("connected")
         else:
