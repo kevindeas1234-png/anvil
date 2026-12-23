@@ -43,6 +43,29 @@ def run(cmd, timeout=30):
         return ""
 
 
+def read_counters():
+    """The two named counters, which mean different things.
+
+      doors - connection attempts to 22 or 8090 from outside the local network.
+              The one that matters, and zero is the normal reading.
+      noise - everything else dropped: broadcast chatter from TVs, phones and PCs,
+              and scans of ports nothing is listening on.
+
+    The first version had ONE counter for all drops and alerted on it. On a real
+    home LAN it climbed constantly from SSDP and mDNS, so the alarm measured how
+    busy the house was rather than whether anyone was attacking. It fired five
+    times in an afternoon on nothing at all - which is how alarms die.
+    """
+    import re as _re
+
+    def counter(name):
+        text = run("nft list counter inet anvil %s 2>/dev/null" % name)
+        m = _re.search(r"packets\s+(\d+)", text)
+        return int(m.group(1)) if m else 0
+
+    return counter("doors"), counter("noise")
+
+
 def read_drops():
     """Packets dropped by the input chain's catch-all, and packets accepted."""
     out = run("nft -j list table inet anvil 2>/dev/null")
@@ -151,15 +174,18 @@ def raise_flag(reasons):
 
 def main(argv):
     if "--reset" in argv:
+        doors, noise = read_counters()
         save({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
-              "drops": read_drops(), "ssh_fail": read_ssh_failures(),
+              "doors": doors, "noise": noise, "ssh_fail": read_ssh_failures(),
               "listeners": read_listeners(), "shell_users": read_shell_users()})
         print("baseline reset")
         return 0
 
+    doors, noise = read_counters()
     now = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "drops": read_drops(),
+        "doors": doors,
+        "noise": noise,
         "ssh_fail": read_ssh_failures(),
         "listeners": read_listeners(),
         "shell_users": read_shell_users(),
@@ -177,9 +203,12 @@ def main(argv):
 
     reasons = []
 
-    drop_delta = now["drops"] - int(base.get("drops", 0))
-    if drop_delta >= DROP_THRESHOLD:
-        reasons.append("%d packets dropped by the firewall since the last check" % drop_delta)
+    # ANY attempt at the doors from outside the local network is worth saying out
+    # loud. It should be zero, so the threshold is not a rate - it is "not zero".
+    door_attempts = now["doors"] - int(base.get("doors", 0))
+    if door_attempts > 0:
+        reasons.append("%d connection attempt(s) to ssh or the web console from "
+                       "outside the local network" % door_attempts)
 
     if now["ssh_fail"] >= SSH_THRESHOLD:
         reasons.append("%d failed SSH authentications in the last 5 minutes" % now["ssh_fail"])
