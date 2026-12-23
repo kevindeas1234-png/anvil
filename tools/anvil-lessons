@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""anvil-lessons - the machine's accumulated experience.
+
+    anvil-lessons add --task "..." --tried "..." --observed "..." --conclusion "..."
+    anvil-lessons list [N]
+    anvil-lessons context [N]      # compact block for an agent prompt
+    anvil-lessons verify           # is the chain intact?
+
+Append-only and hash-chained, in the same spirit as M29's journal: each record
+carries the hash of the one before it, so a deleted or edited lesson is visible
+rather than silent. A lesson that can be quietly rewritten is not a lesson.
+
+This is not model training. The weights do not change. What changes is what the
+agent can READ back at the start of the next task: what it tried, what happened,
+and whether the conclusion held up. That is the version of learning this machine
+can honestly claim.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+
+STORE = "/srv/anvil-data/lessons/lessons.jsonl"
+
+
+def _records():
+    if not os.path.exists(STORE):
+        return []
+    out = []
+    with open(STORE) as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+    return out
+
+
+def _chain_hash(prev, body):
+    return hashlib.sha256((prev + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()
+
+
+def add(task, tried, observed, conclusion, kind="lesson"):
+    os.makedirs(os.path.dirname(STORE), exist_ok=True)
+    recs = _records()
+    prev = recs[-1]["hash"] if recs else ""
+    body = {
+        "seq": (recs[-1]["seq"] + 1) if recs else 1,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "kind": kind,
+        "task": task,
+        "tried": tried,
+        "observed": observed,
+        "conclusion": conclusion,
+        "prev": prev,
+    }
+    body["hash"] = _chain_hash(prev, body)
+    with open(STORE, "a") as f:
+        f.write(json.dumps(body, sort_keys=True) + "\n")
+    return body
+
+
+def verify():
+    recs = _records()
+    prev = ""
+    for r in recs:
+        if r.get("prev") != prev:
+            return False, "record %d: prev mismatch" % r.get("seq", -1)
+        body = {k: v for k, v in r.items() if k != "hash"}
+        if _chain_hash(prev, body) != r.get("hash"):
+            return False, "record %d: hash mismatch" % r.get("seq", -1)
+        prev = r["hash"]
+    return True, "%d record(s), chain intact" % len(recs)
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="anvil-lessons")
+    sub = p.add_subparsers(dest="cmd")
+
+    a = sub.add_parser("add")
+    a.add_argument("--task", required=True)
+    a.add_argument("--tried", required=True)
+    a.add_argument("--observed", required=True)
+    a.add_argument("--conclusion", required=True)
+    a.add_argument("--kind", default="lesson")
+
+    for name in ("list", "context"):
+        s = sub.add_parser(name)
+        s.add_argument("n", nargs="?", type=int, default=5)
+    sub.add_parser("verify")
+
+    args = p.parse_args(argv)
+
+    if args.cmd == "add":
+        r = add(args.task, args.tried, args.observed, args.conclusion, args.kind)
+        print("lesson %d added, hash %s" % (r["seq"], r["hash"][:16]))
+        return 0
+    if args.cmd == "verify":
+        ok, msg = verify()
+        print(("OK: " if ok else "BROKEN: ") + msg)
+        return 0 if ok else 1
+    if args.cmd in ("list", "context"):
+        recs = _records()[-args.n:]
+        if not recs:
+            print("(no lessons yet)")
+            return 0
+        if args.cmd == "list":
+            for r in recs:
+                print("%3d  %s  %s" % (r["seq"], r["ts"][:10], r["task"][:70]))
+                print("     tried      : %s" % r["tried"][:150])
+                print("     observed   : %s" % r["observed"][:150])
+                print("     conclusion : %s" % r["conclusion"][:150])
+            return 0
+        # context: the form an agent prompt wants - terse, no decoration
+        for r in recs:
+            print("LESSON %d (%s)" % (r["seq"], r["ts"][:10]))
+            print("  task      : %s" % r["task"])
+            print("  tried     : %s" % r["tried"])
+            print("  observed  : %s" % r["observed"])
+            print("  concluded : %s" % r["conclusion"])
+        return 0
+    p.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

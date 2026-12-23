@@ -65,6 +65,8 @@ Tools:
   {"tool": "drive_health", "args": {}}                                 # storage health, by serial and role
   {"tool": "speak", "args": {"text": "a short sentence"}}          # say it out loud, in this room
   {"tool": "fetch", "args": {"url": "https://..."}}                # read a page, allow-listed hosts only
+  {"tool": "lessons", "args": {"count": 5}}                          # what you learned before
+  {"tool": "remember", "args": {"task": "...", "tried": "...", "observed": "...", "conclusion": "..."}}
 
 Be brief: your final answer must be under 60 words. Do not invent results. If a
 tool returns something unexpected, report it rather than guessing what it would
@@ -205,6 +207,77 @@ def tool_drive_health(_args):
         return "could not run anvil-health: %r" % (exc,)
 
 
+CAP_FILE = "/etc/anvil/capabilities.json"
+CAP_LOG = os.path.join(WORK, "capabilities.log")
+
+# What each tool needs permission for. A tool whose capability is withheld
+# refuses and says so - the refusal names the file a human edits, so widening this
+# machine's reach is always a decision on the record, never a code change.
+TOOL_CAPABILITY = {
+    "list_dir": "read_workspace",
+    "read_file": "read_workspace",
+    "run_test": "run_test",
+    "self_audit": "self_audit",
+    "hardware": "inspect_hardware",
+    "drive_health": "read_health",
+    "speak": "speak",
+    "fetch": "fetch_allowlisted",
+    "lessons": "read_lessons",
+    "remember": "write_lessons",
+}
+
+
+def capabilities():
+    """The capability file, read fresh on every tool call.
+
+    Fresh on purpose: revoking a capability should take effect on the next action,
+    not on the next restart.
+    """
+    try:
+        with open(CAP_FILE) as f:
+            data = json.load(f)
+        return set((data.get("granted") or {}).keys())
+    except Exception:
+        return set()
+
+
+def _cap_log(tool, capability, outcome):
+    try:
+        with open(CAP_LOG, "a") as f:
+            f.write("%s\t%s\t%s\t%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                           tool, capability, outcome))
+    except Exception:
+        pass
+
+
+def tool_lessons(args):
+    """Read back what this machine learned on earlier tasks."""
+    n = int(args.get("count", 5))
+    p = subprocess.run(["anvil-lessons", "context", str(n)],
+                       capture_output=True, text=True, timeout=60)
+    out = ((p.stdout or "") + (p.stderr or "")).strip()
+    return out or "(no lessons recorded yet)"
+
+
+def tool_remember(args):
+    """Record a lesson: what was tried, what happened, what was concluded.
+
+    Append-only and hash-chained, so a lesson cannot be quietly revised later -
+    including by the agent that wrote it.
+    """
+    fields = {k: (args.get(k) or "").strip() for k in ("task", "tried", "observed", "conclusion")}
+    missing = [k for k, v in fields.items() if not v]
+    if missing:
+        return "refused: a lesson needs %s" % ", ".join(missing)
+    p = subprocess.run(["anvil-lessons", "add",
+                        "--task", fields["task"], "--tried", fields["tried"],
+                        "--observed", fields["observed"],
+                        "--conclusion", fields["conclusion"]],
+                       capture_output=True, text=True, timeout=60)
+    out = ((p.stdout or "") + (p.stderr or "")).strip()
+    return out or "(lesson store did not answer)"
+
+
 ALLOW_FILE = "/etc/anvil/fetch-allow.txt"
 FETCH_LOG = os.path.join(WORK, "fetch.log")
 FETCH_MAX_BYTES = 300000
@@ -326,7 +399,8 @@ def tool_speak(args):
 TOOLS = {"list_dir": tool_list_dir, "read_file": tool_read_file,
          "run_test": tool_run_test, "self_audit": tool_self_audit,
          "hardware": tool_hardware, "drive_health": tool_drive_health,
-         "speak": tool_speak, "fetch": tool_fetch}
+         "speak": tool_speak, "fetch": tool_fetch,
+         "lessons": tool_lessons, "remember": tool_remember}
 
 
 def ask(messages):
@@ -375,7 +449,24 @@ def parse(reply):
 
 def main():
     task = " ".join(sys.argv[1:]) or "Look around your workspace and say what you can see."
-    messages = [{"role": "system", "content": SYSTEM},
+
+    # What this machine learned on earlier tasks, read at the start of every one.
+    # This is the memory that does not decay: not weights, but verified records of
+    # what was tried and what happened, in a chain that cannot be quietly edited.
+    learned = ""
+    try:
+        p = subprocess.run(["anvil-lessons", "context", "4"],
+                           capture_output=True, text=True, timeout=60)
+        learned = (p.stdout or "").strip()
+    except Exception:
+        pass
+    system = SYSTEM
+    if learned and "no lessons" not in learned:
+        system += ("\n\nWHAT YOU LEARNED ON EARLIER TASKS (from your own hash-chained "
+                   "record - if one of these contradicts what you observe now, say "
+                   "so; the record can be wrong):\n" + learned)
+
+    messages = [{"role": "system", "content": system},
                 {"role": "user", "content": task}]
     print("TASK:", task)
     journal({"t": time.time(), "event": "task", "task": task})
@@ -400,7 +491,22 @@ def main():
         args = action.get("args") or {}
         print("\n[step %d] %s %s (%.0fs)" % (step, name, json.dumps(args)[:120], took))
         fn = TOOLS.get(name)
-        result = fn(args) if fn else "unknown tool: %s" % name
+
+        # The capability gate. Checked here, before the tool runs, from a file a
+        # human maintains - and every use is logged, granted or refused.
+        need = TOOL_CAPABILITY.get(name)
+        granted = capabilities()
+        if fn and need and need not in granted:
+            result = ("refused: the capability %r is not granted to this agent.\n"
+                      "A human grants it in %s. Currently granted: %s\n"
+                      "Report this rather than trying another way."
+                      % (need, CAP_FILE, ", ".join(sorted(granted)) or "none"))
+            _cap_log(name, need, "refused")
+        elif fn:
+            result = fn(args)
+            _cap_log(name, need or "-", "used")
+        else:
+            result = "unknown tool: %s" % name
         print("         -> %s" % result.replace("\n", "\n            ")[:1200])
         journal({"t": time.time(), "event": "tool", "tool": name, "args": args,
                  "result": result[:2000]})
