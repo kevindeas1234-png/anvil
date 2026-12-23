@@ -4,7 +4,9 @@
 
 **Step 2a done (2026-12-24):** the font is in the tree as generated data - `kernel/font8x16.c`, 95 glyphs of 8x16, compiled as its own object. Its generator is `tools/mkfont.py`, which was missing: the file cited a tool that did not exist, so the recipe could not be re-run or checked. The tool now documents the whole recipe (cell, offset, size, threshold) and re-renders; `--check` compares the table with a fresh render and exits **2** when it cannot - no Pillow, or no font file on the machine - rather than reporting a pass it has not earned. On this machine there is no font file, so exit 2 is the current honest state; the table stays the authority until a machine with the font re-runs it. SYMPTOMS row 81.
 
-**The mode is deliberately NOT set yet.** Asking the firmware for a graphics mode switches the screen away from text this instant, and the kernel still writes its console to `0xB8000` - the screen would go black until the blitter exists. Next: the blitter, `con_putc` split, then the switch, verified by screenshot at 1024x768.
+**Step 2 done (2026-12-24): the kernel draws.** `4F02h` now sets mode 0x118 before protected mode, `boot_info +36` records whether the firmware agreed, and `con_putc` puts the same characters into the framebuffer that it used to put into `0xB8000` - 8x16 glyphs from `kernel/font8x16.c`, pixel scrolling, the banner and the step counter on the new screen, and the panic dump unchanged because it already went through `print`. Evidence: `video: fb 0xfd000000 1024x768x24 pitch 3072 (active: the console draws here)` and `set=1` in the log; the capture at 1024x768 shows banner, counter and panic; `-vga none` exercises the other branch and still passes. The VGA text console is kept, not deleted: it is the floor when a machine has no VBE.
+
+**A fault worth carrying from this step:** `build.bat` had never been given the font. It linked without `font.o`, hard-coded `compile store exit=0` into its output, echoed another command's exit code as virtio's, and jumped to a label that does not exist (`goto failed` against `:fail`). The suite was green throughout - nothing referenced the font yet, so nothing could fail. SYMPTOMS row 82.
 
 **One fault worth carrying forward:** a BIOS call does not preserve segment registers. The first version set `ES=0` once for two `INT 10h` calls, and the second wrote its mode block to a garbage address - the kernel then hung at the record store, thousands of instructions from the cause. SYMPTOMS row 80.
 **Depends on:** M14 (boot), the VGA text console from 0.1.2.
@@ -52,21 +54,67 @@ approachable.
 
 ## Pass condition
 
-1. On a VBE machine, the banner, step counter and console are legible at 1024×768×32.
-2. `evt id=video.mode mode=fb width= pitch= bpp=` fires, and on a machine without VBE the same
-   record fires with `mode=vga` and the text console still works.
-3. `test.bat` still passes: serial output unchanged, every hash identical. The screen is a
-   display, not a channel the harness depends on.
+1. On a VBE machine, the banner, step counter and console are legible at 1024×768×24.
+   **Met:** the capture in `logs/m27.ppm` shows the banner, the step counter reading 16, and the
+   whole panic dump drawn by the kernel. (The spec said 32 bpp; the mode information block said
+   24, and the hardware is the authority.)
+2. `evt id=boot.video mode=fb width= pitch= bpp= set=` fires, and on a machine without VBE the
+   same record fires with `mode=vga`, `set=0` and the text console still works.
+   **Met both ways:** `-vga std` gives `mode=fb ... set=1`; `-vga none` gives
+   `video: no linear framebuffer - VGA text only`, `mode=vga ... set=0`, and the suite still
+   grades PASS. The fallback is a branch that has been run, not a hope.
+3. `test.bat` still passes: the screen is a display, not a channel the harness depends on.
+   **Met, with three changes named rather than waved through:** the `video:` line and the
+   `boot.video` record gained `set=` (by design; `verify.py` requires the field); the panic `eip`
+   moved because code was added (nothing pins it); and `evt id=log.flush`'s checksum changed
+   because that checksum covers the *console text*, and one of its lines changed. Every store,
+   virtio, ahci and block hash is identical, and the full diff between the log before this step and
+   after it is those three lines.
 4. Panic output renders on the framebuffer, and the step counter survives scrolling there as it
-   does in text mode.
+   does in text mode. **Met:** the capture was taken after the console had scrolled through far more
+   than a screen of output, and the counter still reads 16 in the top-right corner.
 
 ## Order of work
 
-1. `stage1`: VBE mode query and set, fields into `boot_info`, and a marker if it fails.
-2. Font table; blitter; `con_putc` split with the VGA path kept intact.
-3. Move banner, step counter and panic rendering onto `con_putc`.
-4. Record `video.mode`; extend `verify.py`'s registry.
+1. `stage1`: VBE mode query and set, fields into `boot_info`, and a marker if it fails. **Done** -
+   `4F00h`/`4F01h` in step 1, `4F02h` with `0x4118` (linear, no clear) in step 2; `boot_info +36`
+   says whether the switch succeeded, and it stays 0 if the firmware refuses.
+2. Font table; blitter; `con_putc` split with the VGA path kept intact. **Done** - see
+   `kernel/font8x16.c`, the `fb_*` driver and `con_putc` in `kernel/kernel.c`.
+3. Move banner, step counter and panic rendering onto `con_putc`. **Done** - the banner and step
+   counter go through `con_text_at`/`con_step`; the panic dump needed no change at all, because it
+   already wrote through `print` → `serial_putc` → `con_putc`.
+4. Record `video.mode`; extend `verify.py`'s registry. **Done** - `boot.video` gained `set=`, and
+   `verify.py` requires it.
 5. Screenshot both paths in QEMU (`-vga std` gives VBE) and compare with the text-mode capture.
+   **Done** - commands below.
+
+## How to see it, and how to see the other path
+
+```
+rem the framebuffer, captured mid-panic
+(sleep 5; echo "screendump logs/m27.ppm"; sleep 1; echo quit) | \
+  qemu-system-x86_64 -drive format=raw,if=floppy,file=images/anvil.img \
+    -drive file=images/testdisk.img,format=raw,if=virtio -snapshot -nic none \
+    -display none -serial file:logs/m27screen.log -m 256 -no-reboot -monitor stdio
+
+rem the fallback: no VGA device at all, so the firmware has no mode to give
+test.sh   # then edit the QEMU line to add -vga none, or run it by hand
+```
+
+The serial log is the evidence either way: `video: fb ... set=1` or
+`video: no linear framebuffer - VGA text only`. The screen is a courtesy; the log is the record.
+
+## The font is serviceable, not good - and that is recorded, not hidden
+
+The 8x16 table is a 14-pixel TrueType face thresholded into an 8x16 cell. It is legible at 1024x768
+and every glyph is distinct, but it is not a font *designed* on an 8x16 grid: strokes are a single
+pixel, diagonals are thin, and the x-height is small for a console. The original VGA fonts look
+better for the same cell size because someone drew them for it.
+
+Two honest routes out, in `BACKLOG.md` as M27b: design the 8x16 bitmaps ourselves (no licence
+question, a lot of careful drawing), or render from a font file that ships with the recipe. Neither
+is done, and neither blocks anything else.
 
 ## The licensing boundary this milestone sits on
 

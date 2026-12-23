@@ -137,14 +137,17 @@ _start:
 
     ; ---- video: what the firmware could give us (M27, step 1) -------------
     ;
-    ; boot_info +16..+35 carry the framebuffer's address, pitch, size and depth. Zeros mean
+    ; boot_info +16..+39 carry the framebuffer's address, pitch, size, depth and whether the
+    ; switch succeeded. Zeros in +16..+35 mean
     ; "no linear framebuffer available", and the kernel keeps the VGA text console it has.
     ;
-    ; THE MODE IS NOT SET HERE, deliberately. Asking INT 10h 4F02h for a graphics mode
-    ; switches the screen away from text this instant, and the kernel still writes its
-    ; console to 0xB8000 - the screen would go black until the blitter exists. This step
-    ; answers "what could we have", which is verifiable over serial. The switch happens in
-    ; the commit that can draw.
+    ; The mode IS set here now (M27 step 2), because the kernel can draw: the blitter in
+    ; kernel.c writes the console into this buffer instead of 0xB8000. Asking 4F02h switches
+    ; the screen away from text this instant, so nothing may write to 0xB8000 after it - and
+    ; nothing does, because con_init reads +36 below and moves the console across.
+    ;
+    ; If the switch fails, +36 stays 0, the kernel keeps the VGA text console it has always
+    ; used, and the serial log says which of the two happened. One image, both machines.
     xor ax, ax
     mov es, ax
     mov di, BOOT_INFO
@@ -153,6 +156,7 @@ _start:
     mov dword [es:di + 24], 0
     mov dword [es:di + 28], 0
     mov dword [es:di + 32], 0
+    mov dword [es:di + 36], 0        ; +36: did the firmware switch to it
 
     ; ES AND DS ARE SET BEFORE EVERY BIOS CALL, not once. A BIOS call does not promise to
     ; preserve your segment registers, and the first version of this code assumed it did:
@@ -172,7 +176,9 @@ _start:
     cmp dword [VBE_CTRL], 'VESA'
     jne .no_vbe
 
-    ; Mode 0x118 is 1024x768x32, which every VBE implementation has had for twenty years.
+    ; Mode 0x118 is 1024x768x24, which every VBE implementation has had for twenty years.
+    ; (The first spec guessed 32 bpp here; the mode information block said 24, and the
+    ; hardware is the authority.)
     xor ax, ax
     mov ds, ax
     mov es, ax
@@ -200,6 +206,29 @@ _start:
     mov [es:di + 28], eax
     movzx eax, byte [VBE_MODE + 0x19]   ; BitsPerPixel
     mov [es:di + 32], eax
+
+    ; ---- switch to it ------------------------------------------------------
+    ; BX = mode | 0x4000 asks for a LINEAR framebuffer and "do not clear": the
+    ; kernel clears the screen itself, and a 2 MB clear here is 2 MB of stores the
+    ; boot does not need to wait for.
+    ;
+    ; VBE reports 0x118 as 1024x768x24 and QEMU hands back pitch 3072 - the spec
+    ; guessed 32 bpp and the hardware corrected it. Writing pixels is the kernel's
+    ; job either way; this call only asks.
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov bx, 0x4118
+    mov ax, 0x4F02
+    int 0x10
+    cmp ax, 0x004F
+    jne .no_vbe                     ; refused: keep the text console, say so on serial
+
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov di, BOOT_INFO
+    mov dword [es:di + 36], 1        ; the console may draw here
 .no_vbe:
 
     mov al, 'C'

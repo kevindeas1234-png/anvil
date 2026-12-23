@@ -54,12 +54,23 @@ kernel source, with a written list of every call and what it may assume.
 **Why before the add-on:** a plugin surface grown by accident makes the licence question
 unanswerable later.
 
-### [ ] M27 — the machine can draw on any screen
+### [x] M27 — the machine can draw on any screen
 VBE mode chosen by the firmware in stage1; the kernel writes into a linear framebuffer with its
 own 8x16 font, falling back to VGA text when there is no VBE.
-**Pass:** banner, step counter and panic render at 1024x768x32; `evt id=video.mode` reports which
-path ran; serial output and every hash unchanged.
+**Pass:** banner, step counter and panic render at 1024x768x24 (the mode block said 24, not 32);
+`evt id=boot.video ... set=` reports which path ran, and both paths have been run; every store,
+virtio, ahci and block hash unchanged. Three named differences only - see `M27-FRAMEBUFFER.md`.
 **Spec:** `M27-FRAMEBUFFER.md`.
+
+### [ ] M27b — a font designed on the 8x16 grid
+`kernel/font8x16.c` is a 14-pixel TrueType face thresholded into an 8x16 cell: legible, every glyph
+distinct, and not much like a console font - single-pixel strokes, thin diagonals, small x-height.
+**Why it matters:** this is the machine's face. The banner and the panic dump are how a person reads
+ANVIL on metal, where there is no serial log to fall back on.
+**Pass:** the same text captured by `screendump` compares as well as the classic VGA 8x16 table does
+at 1:1, and `tools/mkfont.py --check` passes - so the table and the recipe that made it agree.
+**Either** draw the 95 glyphs ourselves (no licence question at all, and a lot of careful work),
+**or** commit the font file the recipe needs so `--check` stops exiting 2.
 
 ### [ ] M28 — the machine can hear a keyboard
 PS/2 scancodes from IRQ1 into a ring buffer the shell reads; serial and keyboard merged.

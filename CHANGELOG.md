@@ -5,6 +5,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **M27 - the kernel draws its own screen.** `4F02h` sets mode `0x118` (1024x768x24) in `entry.asm`
+  before protected mode, `boot_info +36` records whether the firmware agreed, and the console writes
+  8x16 glyphs from `kernel/font8x16.c` into the linear framebuffer instead of `0xB8000`. One cursor,
+  one character path (`con_putc`), two possible screens; the VGA text console is kept as the floor
+  for machines with no VBE, and `-vga none` has been run to prove that branch works. The banner, the
+  step counter and the whole panic dump render at 1024x768 - captured with `screendump`, not assumed.
+- **The font has a generator again.** `kernel/font8x16.c` cited `tools/mkfont.py`, which did not
+  exist. The tool exists now, records the whole recipe, and `--check` compares the table with a fresh
+  render - exiting 2 when it cannot (no Pillow, no font file) rather than reporting a pass it has not
+  earned. `build.bat` also learned to compile and link the font, which it had never done.
 - **A block layer, so the store can run on a metal driver.** `store.c` called `blk_*` functions that
   lived in `virtio.c`, which made "ANVIL persists" depend on a device that exists only inside QEMU.
   `kernel/block.c` now owns those names, picks a driver at the first call, and prints the choice:

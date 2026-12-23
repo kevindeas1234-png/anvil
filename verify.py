@@ -189,7 +189,7 @@ EVT_HEAD = re.compile(r"^evt id=([a-z0-9]+(?:\.[a-z0-9]+)*) seq=([0-9]+)"
 EVT_FIELDS = {
     "boot.mem":     ("kb",),
     "boot.e820":    ("entries", "usable_kb"),
-    "boot.video":   ("mode", "width", "height", "bpp", "pitch"),
+    "boot.video":   ("mode", "width", "height", "bpp", "pitch", "set"),
     "page.on":      ("verified",),
     "heap.ok":      ("arena", "size_kb"),
     "virtio.read":  ("lba", "hash"),
