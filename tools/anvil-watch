@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""anvil-watch - does this machine look like it is being probed?
+
+    anvil-watch            one pass: compare against the baseline, raise if needed
+    anvil-watch --show     print the current baseline, change nothing
+    anvil-watch --reset    re-baseline (after a known change, not after an alert)
+
+What it actually reads, all of it local and already recorded:
+
+  * the firewall's dropped-packet counter   - someone knocking
+  * failed SSH authentications this window  - someone trying keys or passwords
+  * the set of listening sockets            - something new that listens
+  * accounts with a real shell              - someone who can log in
+
+The baseline is the machine as it was last pass. A CHANGE is the signal, which is
+why this catches a new listener and stays quiet about the twelve that are expected.
+
+When it fires it does three things: appends to an alerts log, writes a flag with a
+deadline that the case lights read (red), and says so on stdout. It does not block,
+ban or kill anything - those need a human decision, and a machine that silently
+fights back is harder to trust than one that says what it sees.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+BASE = "/srv/anvil-data/security/baseline.json"
+ALERTS = "/srv/anvil-data/security/alerts.jsonl"
+FLAG = "/run/anvil-security/alert"
+FLAG_SECONDS = 1800          # half an hour of red after the last detection
+DROP_THRESHOLD = 40          # dropped packets in one window before it is a knock
+SSH_THRESHOLD = 8            # failed authentications in one window
+
+
+def run(cmd, timeout=30):
+    try:
+        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, timeout=timeout)
+        return (p.stdout or "").strip()
+    except Exception as exc:
+        return ""
+
+
+def read_drops():
+    """Packets dropped by the input chain's catch-all, and packets accepted."""
+    out = run("nft -j list table inet anvil 2>/dev/null")
+    if out:
+        try:
+            data = json.loads(out)
+            dropped = 0
+            for item in data.get("nftables", []):
+                rule = item.get("rule")
+                if not rule:
+                    continue
+                for expr in rule.get("expr", []):
+                    counter = expr.get("counter")
+                    if counter and "drop" in json.dumps(expr.get("counter", "")):
+                        dropped += int(counter.get("packets", 0))
+            if dropped:
+                return dropped
+        except Exception:
+            pass
+    # fall back to the text form
+    text = run("nft list chain inet anvil input 2>/dev/null")
+    total = 0
+    for line in text.splitlines():
+        if "counter packets" in line and "drop" in line:
+            parts = line.split("counter packets")
+            try:
+                total += int(parts[1].split()[0])
+            except Exception:
+                pass
+    return total
+
+
+def read_ssh_failures(window_minutes=5):
+    out = run("journalctl -u ssh --since '-%d min' --no-pager 2>/dev/null | "
+              "grep -cE 'Failed (password|publickey)|Invalid user'" % window_minutes)
+    try:
+        return int(out or 0)
+    except ValueError:
+        return 0
+
+
+def read_listeners():
+    out = run("ss -tln | tail -n +2 | awk '{print $4}' | sort -u")
+    return sorted(line for line in out.splitlines() if line)
+
+
+def read_shell_users():
+    out = run("getent passwd | awk -F: '$7 !~ /(nologin|false|sync)$/ {print $1}' | sort")
+    return sorted(line for line in out.splitlines() if line)
+
+
+def load():
+    try:
+        with open(BASE) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def save(base):
+    os.makedirs(os.path.dirname(BASE), exist_ok=True)
+    tmp = BASE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(base, f, indent=2, sort_keys=True)
+    os.replace(tmp, BASE)
+
+
+def raise_flag(reasons):
+    os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+    with open(FLAG, "w") as f:
+        f.write("%d\n%s\n" % (int(time.time()) + FLAG_SECONDS, "; ".join(reasons)))
+    os.makedirs(os.path.dirname(ALERTS), exist_ok=True)
+    with open(ALERTS, "a") as f:
+        f.write(json.dumps({
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "reasons": reasons,
+        }, sort_keys=True) + "\n")
+
+
+def main(argv):
+    if "--reset" in argv:
+        save({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+              "drops": read_drops(), "ssh_fail": read_ssh_failures(),
+              "listeners": read_listeners(), "shell_users": read_shell_users()})
+        print("baseline reset")
+        return 0
+
+    now = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "drops": read_drops(),
+        "ssh_fail": read_ssh_failures(),
+        "listeners": read_listeners(),
+        "shell_users": read_shell_users(),
+    }
+
+    if "--show" in argv:
+        print(json.dumps(now, indent=2, sort_keys=True))
+        return 0
+
+    base = load()
+    if not base:
+        save(now)
+        print("first run: baseline taken, nothing compared")
+        return 0
+
+    reasons = []
+
+    drop_delta = now["drops"] - int(base.get("drops", 0))
+    if drop_delta >= DROP_THRESHOLD:
+        reasons.append("%d packets dropped by the firewall since the last check" % drop_delta)
+
+    if now["ssh_fail"] >= SSH_THRESHOLD:
+        reasons.append("%d failed SSH authentications in the last 5 minutes" % now["ssh_fail"])
+
+    new_listeners = [p for p in now["listeners"] if p not in base.get("listeners", [])]
+    if new_listeners:
+        reasons.append("new listening socket(s): %s" % ", ".join(new_listeners))
+
+    new_users = [u for u in now["shell_users"] if u not in base.get("shell_users", [])]
+    if new_users:
+        reasons.append("new account(s) with a shell: %s" % ", ".join(new_users))
+
+    if reasons:
+        raise_flag(reasons)
+        print("ALERT: " + "; ".join(reasons))
+    else:
+        # Nothing changed. Keep the baseline current on the counters that only ever
+        # grow, so a steady trickle of port scans does not eventually look like a
+        # spike - the alert is about a CHANGE in rate, not about a total.
+        now["listeners"] = base.get("listeners", now["listeners"])
+        now["shell_users"] = base.get("shell_users", now["shell_users"])
+        save(now)
+
+    return 1 if reasons else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

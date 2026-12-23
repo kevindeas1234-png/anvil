@@ -32,6 +32,7 @@ DEVICE = ["-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
+SECURITY_FLAG = "/run/anvil-security/alert"   # written by anvil-watch, with an expiry
 
 # The scheme a person already knows from indicator lights:
 #
@@ -140,6 +141,21 @@ def waiting_for_human():
     return False
 
 
+def security_alerting():
+    """Is anvil-watch reporting something knocking?
+
+    A flag with a deadline, so a burst of port scans turns the case red for half an
+    hour and then goes back to telling the truth about now. Red for something that
+    happened yesterday would be a lie in the other direction.
+    """
+    try:
+        with open(SECURITY_FLAG) as f:
+            first = f.read().split()[0]
+        return float(first) > time.time()
+    except Exception:
+        return False
+
+
 def drive_alerting():
     rc, out = run(["anvil-health", "report"], timeout=60)
     if rc != 0:
@@ -193,6 +209,9 @@ def main():
         if drive_alerting():
             colour = COLOURS["alert"][phase]
             state = "alert"
+        elif security_alerting():
+            colour = COLOURS["alert"][phase]
+            state = "security"
         elif flash:
             colour, state = flash, "signal"
         elif not service_active("llama-server"):

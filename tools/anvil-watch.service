@@ -1,0 +1,12 @@
+[Unit]
+Description=ANVIL security watch - does this machine look like it is being probed
+Documentation=file:///srv/anvil-data/security/alerts.jsonl
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/anvil-watch
+# It only reads counters and writes a flag; a failure here must not look like a
+# security event, so the unit is allowed to succeed quietly.
+SuccessExitStatus=0 1
+TimeoutStartSec=120

@@ -1,0 +1,12 @@
+[Unit]
+Description=ANVIL security watch, every two minutes
+
+[Timer]
+# Frequent enough to notice a burst while it is happening, sparse enough that the
+# baseline comparisons stay meaningful.
+OnCalendar=*:0/2
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

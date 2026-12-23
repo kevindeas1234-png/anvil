@@ -77,6 +77,7 @@ class Console(tk.Tk):
                 ("working", "#00c000", "black", "working"),
                 ("waiting", "#ffa000", "black", "waiting for you"),
                 ("alert",   "#ff0000", "white", "alert"),
+                ("security", "#b00000", "white", "security"),
                 ("asleep",  "#2a1a10", "#ffd9a0", "asleep")):
             chip = tk.Label(legend, text=" " + label + " ", bg=bg, fg=fg,
                             font=("Segoe UI", 9), bd=1, relief="flat")
