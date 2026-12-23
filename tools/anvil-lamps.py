@@ -103,13 +103,17 @@ def waiting_for_human():
     # because a withheld capability is not a granted one either - the check could
     # not tell "waiting for you" from "you said no". The answers log is the
     # difference: every request a human has replied to is no longer pending.
-    answered = set()
+    # WHICH answer matters, and WHEN. A capability name is not enough: if the
+    # agent is refused and then asks again later with a new reason, that is a new
+    # question and the lights should say so. Comparing timestamps gets that right;
+    # comparing names silently swallowed every re-ask.
+    last_answer = {}
     try:
         with open("/srv/anvil-data/requests/answers.log") as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) >= 3 and parts[1] in ("grant", "deny"):
-                    answered.add(parts[2])
+                    last_answer[parts[2]] = parts[0]
     except Exception:
         pass
 
@@ -120,11 +124,17 @@ def waiting_for_human():
                 if not line:
                     continue
                 try:
-                    cap = json.loads(line).get("capability", "")
+                    req = json.loads(line)
                 except Exception:
                     continue
-                if cap and cap not in granted and cap not in answered:
-                    return True
+                cap = req.get("capability", "")
+                asked = req.get("ts", "")
+                if not cap or cap in granted:
+                    continue
+                answered_at = last_answer.get(cap)
+                if answered_at and answered_at >= asked:
+                    continue
+                return True
     except Exception:
         pass
     return False

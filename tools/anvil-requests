@@ -80,12 +80,33 @@ def main(argv):
         if not reqs:
             print("no requests")
             return 0
-        caps = load_caps()
-        granted = caps.get("granted", {})
+        granted = load_caps().get("granted", {})
+
+        # An answer applies to the requests that came BEFORE it. Without the
+        # timestamp, denying a capability made every earlier request look granted
+        # or every later one look denied - and a re-ask after a refusal was lost
+        # entirely.
+        answers = {}
+        try:
+            with open(LOG) as f:
+                for line in f:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) >= 3 and parts[1] in ("grant", "deny"):
+                        answers[parts[2]] = (parts[0], parts[1])
+        except Exception:
+            pass
+
         for r in reqs:
-            state = "GRANTED" if r["capability"] in granted else r.get("answer", "PENDING")
-            print("%s  %-24s %s" % (state, r["capability"], r.get("why", "")[:90]))
-            print("        asked %s about: %s" % (r.get("ts", ""), r.get("task", "")[:80]))
+            cap = r["capability"]
+            asked = r.get("ts", "")
+            if cap in granted:
+                state = "GRANTED"
+            elif cap in answers and answers[cap][0] >= asked:
+                state = "DENIED" if answers[cap][1] == "deny" else "GRANTED"
+            else:
+                state = "PENDING"
+            print("%s  %-24s %s" % (state, cap, r.get("why", "")[:90]))
+            print("        asked %s about: %s" % (asked, (r.get("task", "") or "(no task recorded)")[:80]))
         return 0
 
     if cmd in ("grant", "deny"):
