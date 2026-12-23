@@ -20,6 +20,7 @@ way: a zone must be told how many LEDs it has (-sz), and one write is not enough
 because the firmware effect reclaims the LEDs after a power cycle.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -31,14 +32,22 @@ DEVICE = ["-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 
-# Two shades per state: alternating them at 1 Hz is a slow breath, and it is the
-# fastest this controller can be driven (about half a second per write).
+# The scheme a person already knows from indicator lights:
+#
+#   RED    alert               a drive needs attention
+#   AMBER  waiting for human   the agent asked something and is blocked on an answer
+#   GREEN  working             generating, or an agent task running
+#   BLUE   standby, breathing  listening, nothing to do, ready to be spoken to
+#
+# Two shades per state: alternating at 1 Hz is a slow breath. Steady states use the
+# same value twice, because the loop alternates and identical values mean no breath.
 COLOURS = {
-    "ready":  ("00C000", "004000"),
-    "busy":   ("00FFFF", "00FFFF"),
-    "alert":  ("FF0000", "200000"),
-    "asleep": ("200800", "100400"),
-    "signal": ("FFFFFF", "000000"),
+    "alert":   ("FF0000", "200000"),
+    "waiting": ("FFA000", "6B3D00"),
+    "working": ("00C000", "00C000"),
+    "standby": ("0060FF", "002060"),
+    "asleep":  ("200800", "100400"),
+    "signal":  ("FFFFFF", "000000"),
 }
 
 
@@ -74,6 +83,50 @@ def metrics():
             except ValueError:
                 pass
     return busy, tokens
+
+
+def waiting_for_human():
+    """Is the agent blocked on a person?
+
+    A pending request is exactly that: it has asked for a capability and cannot
+    proceed without an answer. Amber therefore means something specific - not
+    "the model is thinking" but "it is waiting for you" - which is the one state a
+    human should act on and the one most easily missed.
+    """
+    try:
+        with open("/etc/anvil/capabilities.json") as f:
+            granted = set(json.load(f).get("granted", {}).keys())
+    except Exception:
+        granted = set()
+    # A denial is an ANSWER. Without this the lights stayed amber after a refusal,
+    # because a withheld capability is not a granted one either - the check could
+    # not tell "waiting for you" from "you said no". The answers log is the
+    # difference: every request a human has replied to is no longer pending.
+    answered = set()
+    try:
+        with open("/srv/anvil-data/requests/answers.log") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3 and parts[1] in ("grant", "deny"):
+                    answered.add(parts[2])
+    except Exception:
+        pass
+
+    try:
+        with open("/srv/anvil-data/requests/requests.jsonl") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    cap = json.loads(line).get("capability", "")
+                except Exception:
+                    continue
+                if cap and cap not in granted and cap not in answered:
+                    return True
+    except Exception:
+        pass
+    return False
 
 
 def drive_alerting():
@@ -123,22 +176,27 @@ def main():
         busy, tokens = metrics()
         flash = signal_colour()
 
-        if flash:
-            colour, state = flash, "signal"
-        elif drive_alerting():
+        # Priority: a fault outranks everything, including the agent's own request
+        # to be noticed. Then a deliberate signal, then a block on a human, then
+        # work, then readiness.
+        if drive_alerting():
             colour = COLOURS["alert"][phase]
             state = "alert"
+        elif flash:
+            colour, state = flash, "signal"
         elif not service_active("llama-server"):
             colour = COLOURS["asleep"][phase]
             state = "asleep"
+        elif waiting_for_human():
+            colour = COLOURS["waiting"][phase]
+            state = "waiting"
         elif busy > 0 or service_active("anvil-nightly") or \
                 (last_tokens is not None and tokens > last_tokens):
-            colour = COLOURS["busy"][phase]
-            state = "busy"
+            colour = COLOURS["working"][phase]
+            state = "working"
         else:
-            # Listening, nothing in flight, no agent task: ready for a human.
-            colour = COLOURS["ready"][phase]
-            state = "ready"
+            colour = COLOURS["standby"][phase]
+            state = "standby"
 
         last_tokens = tokens
 
