@@ -1,0 +1,24 @@
+# Hosts node-0001's resident agent may read from. One per line; # starts a comment.
+#
+# This file IS the policy. The agent reads it fresh on every fetch, so changing
+# what the machine may reach is an edit here, by a human, with no code change and
+# no rebuild. If it is empty or missing, every fetch is refused - the safe default.
+#
+# What belongs here: documentation and release sources for the software this
+# machine actually runs or maintains. What does not: search engines, pastebins,
+# social sites, anything a stranger can write to freely - those are where prompt
+# injection lives.
+
+debian.org
+www.debian.org
+security.debian.org
+kernel.org
+www.kernel.org
+ziglang.org
+github.com
+raw.githubusercontent.com
+gitlab.com
+codeberg.org
+openrgb.org
+huggingface.co
+llama.cpp
