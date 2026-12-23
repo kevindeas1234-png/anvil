@@ -1,0 +1,33 @@
+#!/bin/sh
+# anvil-nightly - one small job a night, so experience accumulates without anyone
+# driving each step.
+#
+# Deliberately narrow: run the test, compare it with what the machine already
+# believes, and record a lesson only if something is different or unexplained. A
+# nightly task that can do anything is a nightly task nobody audits.
+set -eu
+
+LOG=/srv/anvil-data/lessons/nightly.log
+AGENT=/home/striker/agent.py
+OS=/home/striker/work/OS
+
+[ -f "$AGENT" ] || { echo "no agent at $AGENT" >&2; exit 2; }
+[ -d "$OS" ] || { echo "no OS tree at $OS" >&2; exit 2; }
+
+TASK="Run the ANVIL test in your workspace. Then compare what happened with your
+lessons and with the expected hashes. If the result differs from a lesson, or if
+anything is unexplained, use remember to record exactly that - task, what you
+tried, what you observed, what you conclude. If everything is as expected, say so
+and record nothing. Finish with one sentence stating the result."
+
+{
+    echo "=== $(date -Is) nightly run ==="
+    timeout 1500 python3 "$AGENT" "$TASK" 2>&1 || echo "(agent exited $?)"
+    echo
+} >> "$LOG" 2>&1
+
+# Keep the log from growing without bound; the lessons are the record, this is
+# just the transcript of how they were reached.
+if [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 2000000 ]; then
+    tail -c 500000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi

@@ -1,0 +1,14 @@
+[Unit]
+Description=ANVIL nightly task timer
+
+[Timer]
+# One job a night, at a time nobody is watching. Persistent so a machine that was
+# off at 03:30 does the job when it next comes up rather than skipping a night -
+# a gap in the record would be indistinguishable from a night with nothing to say.
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=900
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""anvil-requests - the agent asks for a capability; a human answers.
+
+    anvil-requests list
+    anvil-requests grant <capability> [--note "..."]
+    anvil-requests deny <capability> [--note "..."]
+
+The agent can write a request but cannot answer one. Granting edits
+/etc/anvil/capabilities.json - the same file the tools read on every call - so a
+grant takes effect on the next action and is visible in the file a person reads.
+"""
+
+import json
+import os
+import sys
+import time
+
+REQUESTS = "/srv/anvil-data/requests/requests.jsonl"
+CAPS = "/etc/anvil/capabilities.json"
+LOG = "/srv/anvil-data/requests/answers.log"
+
+
+def load_requests():
+    if not os.path.exists(REQUESTS):
+        return []
+    out = []
+    with open(REQUESTS) as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+    return out
+
+
+def load_caps():
+    with open(CAPS) as f:
+        return json.load(f)
+
+
+def save_caps(caps):
+    tmp = CAPS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(caps, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, CAPS)
+
+
+def answer(capability, decision, note):
+    caps = load_caps()
+    if decision == "grant":
+        caps.setdefault("granted", {})[capability] = {
+            "at": time.strftime("%Y-%m-%d"),
+            "note": note or "granted on request",
+            "granted_by": os.environ.get("USER", "human"),
+        }
+        caps.get("withheld", {}).pop(capability, None)
+    else:
+        caps.setdefault("withheld", {})[capability] = note or "denied on request"
+        caps.get("granted", {}).pop(capability, None)
+    save_caps(caps)
+    with open(LOG, "a") as f:
+        f.write("%s\t%s\t%s\t%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                      decision, capability, note or ""))
+    print("%s: %s" % (decision, capability))
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 2
+    cmd = argv[0]
+    note = ""
+    if "--note" in argv:
+        i = argv.index("--note")
+        note = argv[i + 1] if i + 1 < len(argv) else ""
+        argv = argv[:i] + argv[i + 2:]
+
+    if cmd == "list":
+        reqs = load_requests()
+        if not reqs:
+            print("no requests")
+            return 0
+        caps = load_caps()
+        granted = caps.get("granted", {})
+        for r in reqs:
+            state = "GRANTED" if r["capability"] in granted else r.get("answer", "PENDING")
+            print("%s  %-24s %s" % (state, r["capability"], r.get("why", "")[:90]))
+            print("        asked %s about: %s" % (r.get("ts", ""), r.get("task", "")[:80]))
+        return 0
+
+    if cmd in ("grant", "deny"):
+        if len(argv) < 2:
+            print("usage: anvil-requests %s <capability>" % cmd)
+            return 2
+        answer(argv[1], cmd, note)
+        return 0
+
+    print("unknown command: %s" % cmd)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

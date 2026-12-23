@@ -67,6 +67,7 @@ Tools:
   {"tool": "fetch", "args": {"url": "https://..."}}                # read a page, allow-listed hosts only
   {"tool": "lessons", "args": {"count": 5}}                          # what you learned before
   {"tool": "remember", "args": {"task": "...", "tried": "...", "observed": "...", "conclusion": "..."}}
+  {"tool": "request", "args": {"capability": "...", "why": "..."}}      # ask a human for more; never self-granted
 
 Be brief: your final answer must be under 60 words. Do not invent results. If a
 tool returns something unexpected, report it rather than guessing what it would
@@ -224,6 +225,7 @@ TOOL_CAPABILITY = {
     "fetch": "fetch_allowlisted",
     "lessons": "read_lessons",
     "remember": "write_lessons",
+    "request": "request_capability",
 }
 
 
@@ -248,6 +250,41 @@ def _cap_log(tool, capability, outcome):
                                            tool, capability, outcome))
     except Exception:
         pass
+
+
+REQ_FILE = "/srv/anvil-data/requests/requests.jsonl"
+CURRENT_TASK = {"text": ""}
+
+
+def tool_request(args):
+    """Ask a human for a capability this agent does not have.
+
+    The agent can write a request and cannot answer one: granting edits
+    /etc/anvil/capabilities.json, which this process may read but not write. That
+    asymmetry is the whole design - an agent that can widen its own fence has no
+    fence.
+    """
+    cap = (args.get("capability") or "").strip()
+    why = (args.get("why") or "").strip()
+    if not cap or not why:
+        return "refused: a request needs a capability and a reason"
+    if cap in capabilities():
+        return "you already have %r - check the capability file" % cap
+    try:
+        os.makedirs(os.path.dirname(REQ_FILE), exist_ok=True)
+        with open(REQ_FILE, "a") as f:
+            f.write(json.dumps({
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "capability": cap,
+                "why": why[:500],
+                "task": CURRENT_TASK["text"][:200],
+                "answer": "PENDING",
+            }, sort_keys=True) + "\n")
+    except Exception as exc:
+        return "could not record the request: %r" % (exc,)
+    return ("request recorded for %r. A human sees it with `anvil-requests list` "
+            "and answers with `anvil-requests grant %s`. Until then it is "
+            "withheld; do not try another way." % (cap, cap))
 
 
 def tool_lessons(args):
@@ -400,7 +437,8 @@ TOOLS = {"list_dir": tool_list_dir, "read_file": tool_read_file,
          "run_test": tool_run_test, "self_audit": tool_self_audit,
          "hardware": tool_hardware, "drive_health": tool_drive_health,
          "speak": tool_speak, "fetch": tool_fetch,
-         "lessons": tool_lessons, "remember": tool_remember}
+         "lessons": tool_lessons, "remember": tool_remember,
+         "request": tool_request}
 
 
 def ask(messages):
@@ -449,6 +487,7 @@ def parse(reply):
 
 def main():
     task = " ".join(sys.argv[1:]) or "Look around your workspace and say what you can see."
+    CURRENT_TASK["text"] = task
 
     # What this machine learned on earlier tasks, read at the start of every one.
     # This is the memory that does not decay: not weights, but verified records of
