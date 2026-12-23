@@ -70,6 +70,46 @@ ss -tlnp        on the node, at any time
    list is short. It cannot write outside its workspace, and it cannot widen its
    own capabilities.
 
+## The router, seen by eye — 2026-12-23
+
+The last item that could only be checked by a person: the WAN services page of the
+modem, photographed and read.
+
+**Read off the router:** DMZ disabled · DynDNS disabled · **0 UPnP rules** · 7 port
+forwarding rules · remote assistance disabled · file server and DLNA disabled.
+
+**The node is not exposed.** All seven forwards point at `192.168.0.252`, which is not
+this machine. Nothing on the internet has a route to `192.168.0.233` on any port, so
+the two layers behind it have never been asked to do any work from outside:
+
+1. the router forwards nothing here;
+2. nftables (`table inet anvil`, policy **drop**) accepts port 22 and 8090 **only from
+   `192.168.0.0/24`**, and counts-and-drops everything else.
+
+Note the table family: `inet`, not `ip`. It filters **IPv6 as well**, which matters
+because this node has global IPv6 addresses and IPv6 ignores port forwarding entirely
+— a router with no forwards and a host with a global v6 address is still reachable if
+nobody filters v6. The catch-all is family-neutral, so all inbound v6 that is not from
+the LAN subnet is dropped and counted (`noise 905 packets` at the time of checking).
+
+### What the list did find — on the other machine
+
+The seven rules expose `192.168.0.252` on seven ports to the whole internet:
+
+| port | service | comment |
+|---|---|---|
+| 28959 tcp/udp | COD4 server | game port; exposed on purpose |
+| 9987 udp | TeamSpeak voice | exposed on purpose |
+| **10011 tcp** | **TeamSpeak ServerQuery — the admin interface** | **the one to remove.** An admin port with a default account, on the public internet, actively scanned for |
+| 30033 tcp | TeamSpeak file transfer | only needed if clients upload files |
+| 25565, 19132 tcp/udp | Minecraft Java + Bedrock | exposed on purpose |
+| 19133/19233 | Minecraft (second server) | exposed on purpose |
+
+None of that is a fault in this project, and the machine is not mine to change. But it
+is the same lesson this document keeps making: the risk on a home network is a service
+left open, and the most dangerous of these seven is the one nobody thinks of as a
+service — an **admin** port, forwarded because it made the server "work".
+
 ## The uncomfortable truth about "hacker swarms"
 
 Home networks are rarely breached by cleverness. They are breached by a service
