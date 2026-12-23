@@ -41,6 +41,15 @@ asserted by `verify.py` on fields, with unknown ids, `seq` gaps and bad checksum
 **Pass:** a corrupted record, a missing `seq` and an unknown `id` each make the suite FAIL.
 **Spec:** `M20-AGENT-INTERFACE.md`.
 
+### [ ] M34 — the interface between kernel and human interface (licence boundary)
+A narrow, documented call surface: "put these characters at this cell", "give me a key" - so the
+human interface can be a separately licensed add-on without linking into the kernel image
+(decision 21).
+**Pass:** a program outside the kernel draws text and reads a key through the interface, using no
+kernel source, with a written list of every call and what it may assume.
+**Why before the add-on:** a plugin surface grown by accident makes the licence question
+unanswerable later.
+
 ### [ ] M27 — the machine can draw on any screen
 VBE mode chosen by the firmware in stage1; the kernel writes into a linear framebuffer with its
 own 8x16 font, falling back to VGA text when there is no VBE.

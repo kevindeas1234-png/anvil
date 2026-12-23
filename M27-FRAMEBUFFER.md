@@ -66,6 +66,23 @@ approachable.
 4. Record `video.mode`; extend `verify.py`'s registry.
 5. Screenshot both paths in QEMU (`-vga std` gives VBE) and compare with the text-mode capture.
 
+## The licensing boundary this milestone sits on
+
+Decision 21 (owner, 2026-12-24): **the human interface is an add-on with its own licence.** The
+kernel keeps MIT and contains only what the hardware needs.
+
+That puts M27 squarely on the kernel side, and limits it: the probe, the blitter, and a text
+console for the **banner, the step counter and the panic dump** - diagnostics, which must work on
+any machine whether or not anyone bought anything. The moment this milestone starts laying out
+panels, drawing chrome, or handling a pointer, it has crossed into the add-on, and the add-on has
+its own licence and its own source.
+
+The interface between the two is therefore **part of this milestone's design, not a detail**: a
+narrow surface for "put these characters at this cell" and "give me a key" is something the
+add-on can call, and nothing more. A kernel that grew a plugin API by accident would make the
+licence question unanswerable later - and an add-on that copied kernel code would not be separate
+at all, however it was labelled.
+
 ## What this deliberately is not
 
 - **Not a GUI.** One font, one colour, no windowing, no mouse. The point is a framebuffer that
