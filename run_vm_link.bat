@@ -1,11 +1,11 @@
 @echo off
 setlocal
-rem ANVIL + link demo: boot the kernel and talk to it over localhost TCP.
+rem BICKERN + link demo: boot the kernel and talk to it over localhost TCP.
 rem Serial goes to 127.0.0.1:4444 (a chardev, not a NIC - networking stays off).
 set "OSROOT=%~dp0"
 
 echo ==========================================================
-echo   ANVIL - serial link demo
+echo   BICKERN - serial link demo
 echo ==========================================================
 echo.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# ANVIL - build, boot, and verify, on Linux, macOS or the BSDs.
+# BICKERN - build, boot, and verify, on Linux, macOS or the BSDs.
 #
 #   ./test.sh              build, boot headless, verify -> RESULT: PASS/FAIL
 #   ./test.sh mylabel      same, but name the run (logs/mylabel.log)

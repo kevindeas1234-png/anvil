@@ -1,4 +1,4 @@
-/* ANVIL - M10: a raw record store, with no partition table and no filesystem.
+/* BICKERN - M10: a raw record store, with no partition table and no filesystem.
  *
  * The disk has no opinion about partitions; what a partition table actually
  * provides is a *convention for finding things*. Skipping it means supplying
@@ -126,10 +126,22 @@ static u32 superblock_fnv(void)
     return fnv1a(sb, 0x18);
 }
 
+/* THE FORMAT IDENTIFIER IS NOT A BRAND.
+ *
+ * It was "ANVILRS1", and renaming the project to BICKERN silently changed the on-disk
+ * format: a disk written yesterday would be refused today as "not mine", by a kernel
+ * that is otherwise identical. Found during the rename, because the store hashes moved
+ * when nothing about the store had changed. A magic names a *format and a version*; the
+ * brand goes in the docs, where it can change without invalidating anybody's disk.
+ *
+ * "AOS" is the project's own architectural term and is deliberately stable.
+ */
+#define SB_MAGIC "AOSRS001"      /* AOS record store, format 001 */
+
 static void superblock_build(u32 count)
 {
     memset(sb, 0, SECTOR);
-    memcpy(sb, "ANVILRS1", 8);
+    memcpy(sb, SB_MAGIC, 8);
     put_u32(sb + 0x08, 1);                 /* version */
     put_u32(sb + 0x0C, REC_SECTORS);
     put_u32(sb + 0x10, DATA_START);
@@ -142,7 +154,7 @@ static int superblock_read(void)
     if (blk_read_sector(0, sb) != 0) {
         return -1;
     }
-    if (memcmp8(sb, "ANVILRS1", 8) != 0) {
+    if (memcmp8(sb, SB_MAGIC, 8) != 0) {
         return -1;
     }
     if (get_u32(sb + 0x08) != 1 || get_u32(sb + 0x0C) != REC_SECTORS

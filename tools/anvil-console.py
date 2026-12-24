@@ -1,4 +1,4 @@
-"""ANVIL console - a human desk for node-0001.
+"""BICKERN console - a human desk for node-0001.
 
 Runs on this PC. Talks to the node over the same SSH key everything else uses:
 no ports opened, nothing exposed, and the key is the only credential involved.
@@ -7,7 +7,7 @@ What it gives a person:
   * the machine's state at a glance - uptime, model, drive verdicts
   * a box to ask the resident model, with the option to have the answer spoken
     aloud by the node itself
-  * the three things we keep doing by hand: run the ANVIL test, read the drive
+  * the three things we keep doing by hand: run the BICKERN test, read the drive
     health, read the audit tail
   * a log of everything it did, so the console is part of the record and not a
     thing that happens off the record
@@ -24,7 +24,7 @@ from tkinter import ttk
 SSH = r"C:\Windows\System32\OpenSSH\ssh.exe"
 KEY = os.path.expanduser(r"~\.ssh\anvil_node")
 HOST = "root@node.modem"
-LOG = os.path.expanduser(r"~\ANVIL\console.log")
+LOG = os.path.expanduser(r"~\BICKERN\console.log")
 
 SSH_OPTS = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new",
             "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
@@ -47,7 +47,7 @@ def ssh(command, stdin_text=None, timeout=600):
 class Console(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("ANVIL console - node-0001")
+        self.title("BICKERN console - node-0001")
         self.geometry("980x720")
         self.results = queue.Queue()
         self.status_results = queue.Queue()
@@ -106,7 +106,7 @@ class Console(tk.Tk):
         actions.pack(fill="x", **pad)
         arow = ttk.Frame(actions)
         arow.pack(fill="x", padx=4, pady=4)
-        self.test_btn = ttk.Button(arow, text="Run ANVIL test", command=self.run_test)
+        self.test_btn = ttk.Button(arow, text="Run BICKERN test", command=self.run_test)
         self.test_btn.pack(side="left")
         self.health_btn = ttk.Button(arow, text="Drive health", command=self.health)
         self.health_btn.pack(side="left", padx=6)
@@ -385,7 +385,7 @@ class Console(tk.Tk):
                        lambda: ssh('anvil-say "$(cat)"', stdin_text=text + "\n", timeout=300))
 
     def run_test(self):
-        self.run_async("ANVIL test on the node",
+        self.run_async("BICKERN test on the node",
                        lambda: ssh("cd /home/kevin/OS && sh test.sh > /tmp/console-test.log 2>&1; "
                                    "echo \"exit=$?\"; tail -12 /tmp/console-test.log", timeout=900))
 

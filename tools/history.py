@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Numbered, hash-verified snapshots of the ANVIL source tree.
+"""Numbered, hash-verified snapshots of the BICKERN source tree.
 
-ANVIL has no version control: edits are in place, and a bad change is only
+BICKERN has no version control: edits are in place, and a bad change is only
 recoverable if someone remembers what it looked like. This is the aos-audit
 pattern applied to it - snapshot, list, diff, restore, and a restore that is
 itself reversible.
@@ -26,9 +26,9 @@ import shutil
 import sys
 import time
 
-ROOT = os.environ.get("ANVIL_ROOT", r"D:\OS")
+ROOT = os.environ.get("BICKERN_ROOT", r"D:\OS")
 HISTORY = os.path.join(ROOT, "history")
-LOG_DIR = os.environ.get("ANVIL_LOG_DIR", r"D:\ANVIL_Logs")
+LOG_DIR = os.environ.get("BICKERN_LOG_DIR", r"D:\BICKERN_Logs")
 LOG_FILE = os.path.join(LOG_DIR, "history.log")
 
 # directories never snapshotted (build products, binaries, the archive itself)
@@ -216,7 +216,7 @@ def prune(keep: int) -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="numbered snapshots of the ANVIL tree")
+    parser = argparse.ArgumentParser(description="numbered snapshots of the BICKERN tree")
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--reason", default="manual")
     parser.add_argument("--list", action="store_true")

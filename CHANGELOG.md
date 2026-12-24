@@ -1,14 +1,34 @@
 # Changelog
 
-All notable changes to ANVIL. Format follows [Keep a Changelog](https://keepachangelog.com/);
+All notable changes to BICKERN. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **The project is called BICKERN.** "Anvil" is carried by about ten live products, two of them AI
+  agent runtimes in our own neighbourhood, and the respelling "Anvill" was worse: it is already a
+  Trail of Bits binary-lifting tool, and a near-miss never becomes distinct - search engines and
+  GitHub normalise it, so every result still belongs to someone else. **Bickern** is the stake anvil a
+  smith fits into the anvil when the work needs a shape the main face does not have; verified clear
+  where checked (see `D:\AOS\NAMING.md` for the searches and sources). The human interface stays
+  **Pritchel**. This rename is identity only: names that are the interface to a *running machine* -
+  `images/anvil*.img`, the `anvil-*` units and tools on the node, `~/.ssh/anvil_node` - are
+  deliberately unchanged, because renaming them would desync this tree from the node for no
+  discoverability gain. They move in one tested step, with the node up.
+- **Two faults the rename exposed, and neither was cosmetic.** (1) The store's superblock magic was
+  `"ANVILRS1"`, so renaming the project silently rewrote a **disk format**: a disk written yesterday
+  would be refused today as "not mine" by an otherwise identical kernel. It is now `"AOSRS001"` -
+  a format and a version, not a brand - and the host's independent model in `tools/rawstore_check.py`,
+  which caught it by disagreeing, uses the same constant. (2) The test medium's bytes *contained the
+  project name*, so every hash derived from the disk moved with the brand - the values this project
+  quotes as proof that a read was correct. The patterns are now `"AOS VIRTIO TEST SECTOR 0"` and
+  `"AOS LBA 2048 MARKER"`. Current values: sector0 `0xd1401e1b`, superblock `0x8842cb91`, region
+  `0x8726eb22`; rec0 `0x23f9753d` and rec63 `0x2976596b` are unchanged because they are payload-derived.
+  SYMPTOMS rows 85 and 86.
 - **M28 - the machine can hear a keyboard, and an installed machine stays at its prompt.** IRQ1 feeds
   a 64-byte ring from `kernel/keyboard.c` (scancode set 1, shift and caps; no BIOS, no real mode); the
   shell reads it and the serial line through the same prompt and cannot tell them apart. Typing at a
-  booted ANVIL now answers `commands: help, mem, heap, ticks, exit`, checked by
+  booted BICKERN now answers `commands: help, mem, heap, ticks, exit`, checked by
   `tools/human-check.py`, which injects real scancodes with QEMU's `sendkey` and reads the screen.
   `AOS_SELFTEST=0` builds the image a person sits in front of: no idle timeout, no tick printing and no
   deliberate fault at the end of the boot - it reaches the prompt and stays there. The graded build
@@ -38,7 +58,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   render - exiting 2 when it cannot (no Pillow, no font file) rather than reporting a pass it has not
   earned. `build.bat` also learned to compile and link the font, which it had never done.
 - **A block layer, so the store can run on a metal driver.** `store.c` called `blk_*` functions that
-  lived in `virtio.c`, which made "ANVIL persists" depend on a device that exists only inside QEMU.
+  lived in `virtio.c`, which made "BICKERN persists" depend on a device that exists only inside QEMU.
   `kernel/block.c` now owns those names, picks a driver at the first call, and prints the choice:
   `block: ahci, serial QM00005 sectors=16384`. virtio's exports became `virtio_*`; AHCI gained
   capacity, serial and the read/write entry points. The store itself was not touched - if a caller can
@@ -49,7 +69,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   chosen and requires the reported capacity to match the medium's real size.
 
 ### Added
-- **M30 - a polled AHCI driver, so ANVIL can write to a disk without the BIOS.** M24 established that
+- **M30 - a polled AHCI driver, so BICKERN can write to a disk without the BIOS.** M24 established that
   this firmware never returns from `AH=43h` (extended write) and that removing `sti` did not change it.
   The answer is not to fix the BIOS but to stop asking it: the controller is memory-mapped and the
   commands are ours. `kernel/ahci.c` finds the controller by PCI class, brings up the first port with a

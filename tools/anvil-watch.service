@@ -1,6 +1,6 @@
 [Unit]
-Description=ANVIL security watch - does this machine look like it is being probed
-Documentation=file:///srv/anvil-data/security/alerts.jsonl
+Description=BICKERN security watch - does this machine look like it is being probed
+Documentation=file:///srv/bickern-data/security/alerts.jsonl
 
 [Service]
 Type=oneshot

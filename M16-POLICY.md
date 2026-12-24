@@ -87,7 +87,7 @@ failure mode of bad policy must be *default behaviour*, never a hang.
 
 - **No self-modifying kernel.** The policy is data. It cannot add a mechanism, only choose
   among existing ones.
-- **No model call from inside the kernel.** Nothing in ANVIL talks to a model. The policy
+- **No model call from inside the kernel.** Nothing in BICKERN talks to a model. The policy
   table can be written by an agent, a person, or a script — the kernel neither knows nor
   cares, which is what keeps the mechanism testable.
 - **No tuning for a synthetic benchmark.** The number that counts is sectors moved for the

@@ -4,7 +4,7 @@
 
 **Step 2a done (2026-12-24):** the font is in the tree as generated data - `kernel/font8x16.c`, 95 glyphs of 8x16, compiled as its own object. Its generator is `tools/mkfont.py`, which was missing: the file cited a tool that did not exist, so the recipe could not be re-run or checked. The tool now documents the whole recipe (cell, offset, size, threshold) and re-renders; `--check` compares the table with a fresh render and exits **2** when it cannot - no Pillow, or no font file on the machine - rather than reporting a pass it has not earned. On this machine there is no font file, so exit 2 is the current honest state; the table stays the authority until a machine with the font re-runs it. SYMPTOMS row 81.
 
-![ANVIL's console on a 1024x768 framebuffer](docs/m27-framebuffer.png)
+![BICKERN's console on a 1024x768 framebuffer](docs/m27-framebuffer.png)
 
 *Captured with `screendump` after the console had scrolled well past a screen: the banner in the
 header rows, the step counter `16` top-right, and the panic dump. No serial terminal involved.*
@@ -20,7 +20,7 @@ header rows, the step counter `16` top-right, and the panic dump. No serial term
 ## The screen is optional, and here is the proof
 
 Decision 24 (owner): **the screen is a human interface, never a dependency.** A display must not be
-able to stop ANVIL booting, storing, recording or being audited. Three rules in `kernel.c` enforce it,
+able to stop BICKERN booting, storing, recording or being audited. Three rules in `kernel.c` enforce it,
 and each one has been *run*, not asserted:
 
 | rule | what it stops | how it is run |
@@ -49,7 +49,7 @@ moves). That is the machine doing exactly the same work either way.
 
 - **The panic dump still draws on the screen** when the fault did *not* come from it - the capture at
 the top of this file is that case. Only a fault raised inside a drawing primitive kills the display.
-A blanket "stop drawing on any fault" would have thrown away the most useful screen ANVIL has on metal.
+A blanket "stop drawing on any fault" would have thrown away the most useful screen BICKERN has on metal.
 - **A refused buffer does not ask the firmware to switch back to text.** That would put a BIOS call
 into the boot path, and on node-0001 the firmware never returns from those (M24). The console goes
 quiet, the serial log carries on, and the boot finishes. A blank screen is a smaller failure than a
@@ -194,5 +194,5 @@ more: the kernel, the store and the record are complete and correct with no scre
 display that needs a native driver. Those stay parked, and the VGA text path stays as the floor.
 
 **And it does not make the screen required.** If everything in this milestone were deleted tomorrow,
-ANVIL would still boot, store, record and verify - `AOS_SCREEN=0` is the standing proof of that, and
+BICKERN would still boot, store, record and verify - `AOS_SCREEN=0` is the standing proof of that, and
 it is run with the suite rather than remembered.

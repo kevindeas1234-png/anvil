@@ -24,10 +24,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-ARCHIVE = os.environ.get("ANVIL_USB_ARCHIVE", r"D:\ANVIL_usb_archive")
+ARCHIVE = os.environ.get("BICKERN_USB_ARCHIVE", r"D:\BICKERN_usb_archive")
 MANIFEST = os.path.join(ARCHIVE, "MANIFEST.md")
 
-ANVIL_IMG = os.path.join(ROOT, "images", "anvil.img")
+BICKERN_IMG = os.path.join(ROOT, "images", "anvil.img")
 USB_IMG = os.path.join(ROOT, "images", "anvil-usb.img")
 
 
@@ -54,7 +54,7 @@ def ensure_manifest() -> None:
     os.makedirs(ARCHIVE, exist_ok=True)
     if not os.path.exists(MANIFEST):
         with open(MANIFEST, "w", encoding="utf-8") as handle:
-            handle.write("# ANVIL build archive\n\n"
+            handle.write("# BICKERN build archive\n\n"
                          "Each row is a build that could be written to a stick. The floppy image is\n"
                          "kept because it is the input everything else is derived from; the USB image\n"
                          "hash is recorded so a rebuild can be checked against it.\n\n"
@@ -88,13 +88,13 @@ def verify() -> int:
 def main(argv: list[str]) -> int:
     if "--verify" in argv:
         return verify()
-    if not os.path.exists(ANVIL_IMG):
-        print(f"  no image at {ANVIL_IMG} - run test.bat first")
+    if not os.path.exists(BICKERN_IMG):
+        print(f"  no image at {BICKERN_IMG} - run test.bat first")
         return 1
     ensure_manifest()
 
     short, subject = commit()
-    floppy = sha256(ANVIL_IMG)
+    floppy = sha256(BICKERN_IMG)
     usb = sha256(USB_IMG) if os.path.exists(USB_IMG) else "(not built)"
     try:
         kernel = str(os.path.getsize(os.path.join(ROOT, "build", "kernel.bin")))
@@ -103,7 +103,7 @@ def main(argv: list[str]) -> int:
 
     stamp = time.strftime("%Y-%m-%d %H:%M")
     name = f"{short}-{kernel}-{floppy[:8]}.img"
-    shutil.copy2(ANVIL_IMG, os.path.join(ARCHIVE, name))
+    shutil.copy2(BICKERN_IMG, os.path.join(ARCHIVE, name))
 
     with open(MANIFEST, "a", encoding="utf-8") as handle:
         handle.write(f"| {stamp} | {short} | {kernel} | {floppy} | {usb} | {subject} |\n")

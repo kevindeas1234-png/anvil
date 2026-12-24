@@ -1,4 +1,4 @@
-/* ANVIL - virtio-blk, legacy PCI transport.
+/* BICKERN - virtio-blk, legacy PCI transport.
  *
  * Round-trip test:
  *   1. read sector 0 and hash it            (host has the same bytes)

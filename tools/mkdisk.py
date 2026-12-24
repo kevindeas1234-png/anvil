@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create the deterministic disk image ANVIL reads from.
+"""Create the deterministic disk image BICKERN reads from.
 
 Sector 0 is a known pattern, so the kernel's hash can be checked against the
 host's description of the same bytes. Everything after it is zero.
@@ -14,7 +14,11 @@ import hashlib
 import os
 
 SECTOR = 512
-MAGIC = b"ANVIL VIRTIO TEST SECTOR 0"
+# The test medium is deliberately NOT branded: it used to contain the project's name, so
+# renaming the project changed every hash derived from the disk - the values this project
+# quotes as proof that a read was correct. Forty of them moved at once. A test pattern is
+# a constant, not a slogan.
+MAGIC = b"AOS VIRTIO TEST SECTOR 0"
 LBA_MARKER = 2048                 # the "read an arbitrary sector" target
 
 
@@ -29,7 +33,7 @@ def build_sector() -> bytes:
 
 def build_marker() -> bytes:
     """Sector 2048: a header plus a pattern, so a wrong LBA cannot pass."""
-    head = b"ANVIL LBA 2048 MARKER".ljust(64, b"\x00")
+    head = b"AOS LBA 2048 MARKER".ljust(64, b"\x00")
     pattern = bytes((i * 13 + 7) & 0xFF for i in range(SECTOR - 64))
     return head + pattern
 

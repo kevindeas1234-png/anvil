@@ -1,4 +1,4 @@
-# ANVIL
+# BICKERN
 
 A small 32-bit x86 kernel that boots from a floppy image **or from a partitioned hard
 disk** — both verified, byte-identical apart from the boot path itself — and talks to a
@@ -9,7 +9,7 @@ reports are compared with hashes computed independently on the host.
 It is not a usable operating system. It is a working kernel with a test harness that
 refuses to flatter it.
 
-![ANVIL booting, captured from the kernel's own VGA text console](docs/boot.gif)
+![BICKERN booting, captured from the kernel's own VGA text console](docs/boot.gif)
 
 *Four seconds of the VM: SeaBIOS tries the hard disk, falls back to the floppy, the kernel
 initialises, runs its store tests, reaches the shell, then the deliberate `#UD` fault test
@@ -20,7 +20,7 @@ ends in a handled panic. This is a capture of QEMU's display buffer via `tools/c
 $ test.bat
 milestone detected: 10
 [PASS] boot path marker 'C' (CHS fallback)
-[PASS] 'ANVIL KERNEL ONLINE'
+[PASS] 'BICKERN KERNEL ONLINE'
 [PASS] 'e820: '
 [PASS] 'paging: enabled'
 [PASS] 'paging: remap verified'
@@ -46,7 +46,7 @@ deciding to write 4 MiB instead of 256 MiB was 3.6 times faster. The leverage wa
 pushing bytes harder — it was in the decision made above the data path.
 
 So the thesis is narrow and testable: **a kernel that knows the workload can beat one that
-merely moves bytes quickly.** ANVIL measures what it moved, ANVIL verifies what it wrote,
+merely moves bytes quickly.** BICKERN measures what it moved, BICKERN verifies what it wrote,
 and the policy that decides *how* is meant to sit above the kernel rather than inside it —
 so that better judgement improves the machine without a single line of driver code changing.
 
@@ -88,7 +88,7 @@ The kernel is a flat binary loaded at `0x10000` by a two-stage boot sector. Boot
 | Paging, identity-mapped | `paging: remap verified` (writes through a remapped alias) |
 | Kernel heap (1 MiB arena) | `heap: alloc/free ok` |
 | Interrupt stubs for all vectors | deliberate `#UD` is caught, `err`/`eip` reported, execution continues |
-| Serial shell | `ANVIL shell ready` |
+| Serial shell | `BICKERN shell ready` |
 | VGA text console | every serial character is mirrored to `0xB8000`, so the VM has a screen; see `docs/boot.gif` |
 | virtio-blk read | FNV-1a of sector 0 matches the host's hash of the image |
 | virtio-blk write + read-back | pattern written to sector 1, buffer cleared, read back, hash matches |
@@ -109,7 +109,7 @@ value computed outside the VM is harder to fake and much easier to debug.
 | Requirement | Minimum | Verified how |
 |---|---|---|
 | Guest RAM | **4 MiB** | see below |
-| Boot medium | ~33 KB (boot sector + 64 kernel sectors) | a 16 KB medium fails with `ANVIL: disk read failed` |
+| Boot medium | ~33 KB (boot sector + 64 kernel sectors) | a 16 KB medium fails with `BICKERN: disk read failed` |
 | Firmware | legacy BIOS with INT 13h, extensions preferred | `run_vm_usb.bat` uses them; the floppy path falls back to CHS |
 | Disk (optional) | 8 MiB virtio-blk, for the record store test | `mkdisk.py` builds it |
 | CPU | any x86 with protected mode and paging | nothing exotic assumed |
@@ -176,7 +176,7 @@ The write really happened inside the VM and left no trace on the host file.
 
 ## Scope
 
-ANVIL works in sectors. There is no partition table parser, no concept of a mounted volume,
+BICKERN works in sectors. There is no partition table parser, no concept of a mounted volume,
 and no write protection: a write request goes to the disk the kernel was given.
 
 In practice the harness keeps this bounded. `run_vm.bat` attaches two file-backed images and
@@ -191,7 +191,7 @@ exposures in full, and how to report a problem.
 
 ## It runs on real hardware
 
-Since 2026-11-28 ANVIL boots on physical machines from a USB stick: its own MBR, partition 1 at
+Since 2026-11-28 BICKERN boots on physical machines from a USB stick: its own MBR, partition 1 at
 LBA 2048, the kernel loaded by extended LBA reads, then protected mode, paging, the IDT, the PIC
 remap, the PIT, the heap, the VGA console and the shell — on a B550 board with a real 8259, with no
 emulator in the path.
@@ -212,7 +212,7 @@ Verified by powering the machine off and reading the disk afterwards with
 kernel so it could not be shaped to agree with it:
 
 ```
-YES: magic ANVILRS1 present - a store was written here
+YES: magic BICKERNRS1 present - a store was written here
 store: superblock count=64 fnv=0x661fc21c ok
 store: rec0  fnv=0x23f9753d seq=1
 store: rec63 fnv=0x2976596b seq=64

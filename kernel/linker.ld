@@ -1,4 +1,4 @@
-/* ANVIL kernel image layout.
+/* BICKERN kernel image layout.
  * Flat binary, loaded by stage 1 at physical 0x10000.
  */
 ENTRY(_start)

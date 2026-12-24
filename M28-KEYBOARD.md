@@ -3,7 +3,7 @@
 **Status:** implemented 2026-12-24. `kernel/keyboard.c`, IRQ1 in `irq_handler`, the shell reading two
 producers, and `tools/human-check.py` to grade the result by typing at it.
 
-![ANVIL ready for a person: the prompt, the typed line, the record, the answer, and the prompt again](docs/human-prompt.png)
+![BICKERN ready for a person: the prompt, the typed line, the record, the answer, and the prompt again](docs/human-prompt.png)
 
 *Typed on the machine's own keyboard through QEMU's `sendkey`, echoed on its own screen, answered,
 and waiting for the next command. No serial terminal and no second computer involved.*
@@ -13,10 +13,10 @@ and waiting for the next command. No serial terminal and no second computer invo
 ## The question this answers
 
 On the B550 there is no COM port, so the shell currently exists but cannot be reached: input
-comes from serial only, and metal has none. The record shows it — the shell prints `anvil>` and
+comes from serial only, and metal has none. The record shows it — the shell prints `bickern>` and
 then the deliberate fault fires, because nothing was ever typed.
 
-Can a person type into ANVIL on real hardware, using nothing but what the firmware and the
+Can a person type into BICKERN on real hardware, using nothing but what the firmware and the
 keyboard controller already provide?
 
 ## Design: PS/2 first, and no trampoline
@@ -51,7 +51,7 @@ script in CI.
    metal** - it is the same path QEMU exercises, but the boards with a keyboard are the node and the
    B550, and neither has been typed at since this was built. Says so rather than implying more.
 2. In QEMU, `sendkey` in a test script produces identical characters in the log. **Met** -
-   `py tools/human-check.py` types `help` and the log shows `anvil> help`, the answer, and
+   `py tools/human-check.py` types `help` and the log shows `bickern> help`, the answer, and
    `evt id=input.line keys=4 hex=68656c70`, whose hex decodes to exactly what was sent.
 3. IRQ1 stops appearing as an *unexpected* interrupt. **Met** - IRQ1 has its own branch in
    `irq_handler` and takes its own EOI; no `evt id=irq n=1` is produced.
@@ -69,14 +69,14 @@ the cursor after it. `AOS_SELFTEST=0` is that build; the default keeps the tail 
 
 The spec asked for `evt id=input.key code= ascii=` per keystroke, emitted from the handler. Built
 that way first, it does not survive contact: the handler runs *inside* whatever the shell is
-printing, so a record lands after `anvil>` or after the echoed character, and the log gets lines like
+printing, so a record lands after `bickern>` or after the echoed character, and the log gets lines like
 `hevt id=input.key ...`. A record whose own line is broken cannot be checksummed on the host, so it
 disappears from verification without saying anything - the evidence fails silently, which is the
 worst outcome available. Observed, not theorised: SYMPTOMS row 84.
 
 So the record is written by the **shell**, when a line is submitted, at column zero:
 
-    anvil> help
+    bickern> help
     evt id=input.line seq=20 keys=4 hex=68656c70 chk=0x87ebeb22
     commands: help, mem, heap, ticks, exit
 
@@ -123,7 +123,7 @@ tail, and both are exercised every session.
 
 ## What this proves, and does not
 
-**Proves:** a person can use ANVIL on hardware with no serial port, and the input path is
+**Proves:** a person can use BICKERN on hardware with no serial port, and the input path is
 verifiable by script rather than by photograph.
 
 **Does not prove:** anything about USB keyboards, laptops with no PS/2, or keyboards whose

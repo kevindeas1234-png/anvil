@@ -43,7 +43,7 @@ test disk, with no space spent on a filesystem.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0x00 | 8 | magic `ANVILRS1` |
+| 0x00 | 8 | magic `BICKERNRS1` |
 | 0x08 | 4 | format version, `1` |
 | 0x0C | 4 | record size in sectors, `4` |
 | 0x10 | 4 | data start LBA, `16` |

@@ -1,5 +1,5 @@
 [Unit]
-Description=ANVIL web console - the phone-sized view of node-0001
+Description=BICKERN web console - the phone-sized view of node-0001
 Documentation=file:///usr/local/bin/anvil-web
 After=llama-server.service network-online.target
 Wants=llama-server.service

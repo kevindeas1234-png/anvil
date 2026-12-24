@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem ANVIL - boot the same image as a USB mass storage device.
+rem BICKERN - boot the same image as a USB mass storage device.
 rem
 rem This exists to answer one question: does the boot loader depend on floppy
 rem geometry? The device is a file, not a stick - real firmware compatibility is

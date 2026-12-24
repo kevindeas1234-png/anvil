@@ -1,5 +1,5 @@
 [Unit]
-Description=ANVIL nightly task timer
+Description=BICKERN nightly task timer
 
 [Timer]
 # One job a night, at a time nobody is watching. Persistent so a machine that was

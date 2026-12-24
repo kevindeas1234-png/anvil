@@ -1,4 +1,4 @@
-"""human-check.py - boot ANVIL the way a person would, and type at it.
+"""human-check.py - boot BICKERN the way a person would, and type at it.
 
     py tools\\human-check.py                boot images/anvil.img, type "help", read the log
     py tools\\human-check.py --shot         also write logs/human.ppm, to look at the screen
@@ -13,7 +13,7 @@ things a machine meant for a person must not do.
 So this boots the person-facing image (AOS_SELFTEST=0), types at it through QEMU's
 monitor with real PS/2 scancodes, and reads back what the kernel recorded. It asserts:
 
-    1. the machine reaches the prompt                      'ANVIL shell ready'
+    1. the machine reaches the prompt                      'BICKERN shell ready'
     2. a keystroke arrives as input, not as a mystery       'evt id=input.line'
     3. the shell answers what was typed                     'commands: help, mem, heap...'
     4. it is STILL ALIVE afterwards: no timeout, no self-fault, still listening
@@ -132,16 +132,16 @@ def main() -> int:
         if not present:
             problems.append(what)
 
-    need("the machine never printed the prompt 'ANVIL shell ready'",
-         "ANVIL shell ready" in log)
+    need("the machine never printed the prompt 'BICKERN shell ready'",
+         "BICKERN shell ready" in log)
     need("no keystroke was recorded as input (evt id=input.line) - "
          "the keyboard path did not deliver anything",
          "evt id=input.line" in log)
     need("the shell did not answer 'help' - typing reached it but it did not act",
          "commands: help, mem, heap, ticks, exit" in log)
-    # The prompt and the typed characters land on the same line: "anvil> help".
-    need("the typed characters were not echoed after the prompt ('anvil> help')",
-         "anvil> help" in log)
+    # The prompt and the typed characters land on the same line: "bickern> help".
+    need("the typed characters were not echoed after the prompt ('bickern> help')",
+         "bickern> help" in log)
     need("the self-test fault ran, so this is not the person-facing build "
          "(build it with AOS_SELFTEST=0)",
          "fault test: raising" not in log)

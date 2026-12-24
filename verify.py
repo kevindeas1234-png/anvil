@@ -58,9 +58,9 @@ M13_MARKERS = (
 )
 
 M4_MARKERS = (
-    "ANVIL KERNEL ONLINE",
-    "anvil: started",
-    "anvil: serial online",
+    "BICKERN KERNEL ONLINE",
+    "bickern: started",
+    "bickern: serial online",
 )
 
 M7_MARKERS = (
@@ -131,8 +131,8 @@ STAGE_MARKERS = (
     "gdt: loaded",
     "pmode: entered",
     # milestone 4+ (C kernel), in the order kmain prints them
-    "anvil: started",
-    "anvil: serial online",
+    "bickern: started",
+    "bickern: serial online",
     "memory: ",
     "protected mode: 32-bit",
     "idt: ready",
@@ -234,7 +234,7 @@ def check_records(text: str, expect: dict | None) -> bool:
     lines = [line for line in text.splitlines() if line.startswith("evt ")]
 
     if not lines:
-        if "ANVIL shell ready" in text:
+        if "BICKERN shell ready" in text:
             print("  [FAIL] kernel reached the shell but emitted no event records")
             hint("if this run went green before, suspect a call placed after an early "
                  "return: the validation exists but is never reached (M20, 2026-11-26)")
@@ -394,7 +394,7 @@ def check(path: str, require_lba: bool = False,
         milestone = 8
     elif "virtio: sector0 fnv=" in text:
         milestone = 7
-    elif "anvil:" in text or "c-kernel:" in text:
+    elif "bickern:" in text or "c-kernel:" in text:
         milestone = 4
     elif "exception 0x" in text or "fault test: raising #UD" in text:
         milestone = 3

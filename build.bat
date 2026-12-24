@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem ANVIL kernel build: boot sector in NASM, kernel in C.
+rem BICKERN kernel build: boot sector in NASM, kernel in C.
 rem Flat control flow on purpose - no parenthesised blocks, no PowerShell.
 rem Every step echoes a checkpoint and its exit code, so a failure is never silent.
 set "OSROOT=%~dp0"

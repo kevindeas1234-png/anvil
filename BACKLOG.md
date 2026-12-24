@@ -1,9 +1,9 @@
-# ANVIL backlog
+# BICKERN backlog
 
 Paste-ready issues. Each one has a pass condition, because a ticket without one
 is just a wish. `[x]` marks work already done in this tree.
 
-## ANVIL kernel
+## BICKERN kernel
 
 ### [x] M0-M6 — boot, protected mode, paging, interrupts, heap, serial shell
 Boot sector → GDT → 32-bit → IDT/PIC/PIT → identity map → heap → shell.
@@ -27,7 +27,7 @@ the M10 slot. Numbers follow the order the work happened, not the order it was i
 On any exception, dump vector, error code, EIP, and the last N log lines, then halt cleanly.
 **Pass:** an intentional null dereference prints a panic block and does not reset.
 
-### [x] M11 — run the io_bench policy inside ANVIL
+### [x] M11 — run the io_bench policy inside BICKERN
 Sample the first 4 MiB, compress, choose plain vs packed, write, verify.
 **Pass:** 256 MiB written as ~4 MiB with a matching round-trip hash.
 
@@ -66,7 +66,7 @@ virtio, ahci and block hash unchanged. Three named differences only - see `M27-F
 `kernel/font8x16.c` is a 14-pixel TrueType face thresholded into an 8x16 cell: legible, every glyph
 distinct, and not much like a console font - single-pixel strokes, thin diagonals, small x-height.
 **Why it matters:** this is the machine's face. The banner and the panic dump are how a person reads
-ANVIL on metal, where there is no serial log to fall back on.
+BICKERN on metal, where there is no serial log to fall back on.
 **Pass:** the same text captured by `screendump` compares as well as the classic VGA 8x16 table does
 at 1:1, and `tools/mkfont.py --check` passes - so the table and the recipe that made it agree.
 **Either** draw the 95 glyphs ourselves (no licence question at all, and a lot of careful work),
@@ -76,7 +76,7 @@ at 1:1, and `tools/mkfont.py --check` passes - so the table and the recipe that 
 PS/2 scancodes from IRQ1 into a ring buffer the shell reads; serial and keyboard merged.
 **Pass:** typing reaches the shell, QEMU `sendkey` reproduces it in the log, and no keyboard attached
 is never an error. `tools/human-check.py` types `help` at the booted machine and reads back
-`anvil> help`, the answer, and `input.line hex=68656c70`. **Metal not yet typed at** - the QEMU path
+`bickern> help`, the answer, and `input.line hex=68656c70`. **Metal not yet typed at** - the QEMU path
 is the same one, but that is a claim about QEMU until someone sits at the node.
 **Spec:** `M28-KEYBOARD.md`.
 
@@ -88,9 +88,9 @@ a later session can resume from the medium alone.
 **Spec:** `M29-JOURNAL.md`.
 
 ### [ ] M24 - boot from its own disk, and keep the store on it
-Half done: **ANVIL boots from a partitioned hard disk** (`tools/mkbootdisk.py`, verified
+Half done: **BICKERN boots from a partitioned hard disk** (`tools/mkbootdisk.py`, verified
 against a floppy boot — identical log apart from the boot path marker and the drive
-number). What remains is the collision: `block.c` prefers AHCI, so a disk ANVIL boots
+number). What remains is the collision: `block.c` prefers AHCI, so a disk BICKERN boots
 from is also the disk the store targets, and formatting it would overwrite LBA 0 — the
 boot sector — on first boot.
 **Pass:** boot from the disk, write records, power off, boot again from the same disk,
@@ -104,16 +104,16 @@ A grant table the kernel owns: capability plus bound, checked per request, refus
 event.
 **Spec:** `INTERFACE.md` (the contract), `CAPABILITY.md` (the measurement).
 
-### [ ] M31 - read-only FAT32, so ANVIL reads its own stick
+### [ ] M31 - read-only FAT32, so BICKERN reads its own stick
 Parse the BPB, walk the FAT, follow a directory entry, copy clusters. Enough to load `PLUGIN.BIN` and a
 driver bundle from the volume the machine was booted from. No write path, no allocation.
-**Pass:** a file placed on the stick is read by ANVIL, its SHA-256 matches the manifest, and the plugin it
+**Pass:** a file placed on the stick is read by BICKERN, its SHA-256 matches the manifest, and the plugin it
 contains runs. A missing or corrupt file fails loudly rather than jumping into garbage.
 **Why before M30:** BIOS reads already work (`AH=42h` returns 0), so FAT32 read needs no new driver, and it
 delivers the plugin-on-the-stick objective sooner than AHCI does.
 
 ### [ ] M30 - AHCI, polled
-Native SATA read/write with no interrupts. Retires the BIOS write path and gives ANVIL real storage.
+Native SATA read/write with no interrupts. Retires the BIOS write path and gives BICKERN real storage.
 **Pass:** write a record to a SATA disk, read it back, hashes match; `store_selftest` runs on metal.
 **Why first among drivers:** it removes the `AH=43h` blocker instead of working around it.
 
@@ -146,7 +146,7 @@ duplicate identifier is worse than a gap, and the numbers follow the order work 
 ## Tooling
 
 ### [x] Skills
-`anvil-kernel`, `io-bench`, `aos-audit` installed globally.
+`bickern-kernel`, `io-bench`, `aos-audit` installed globally.
 
 ### [x] Source snapshots
 `tools\history.py`; `test.bat` snapshots before every build.
@@ -186,7 +186,7 @@ attached as USB mass storage and as a hard disk also reaches milestone 10, with 
 region hash identical across all three; marker `L` present on both non-floppy runs; a medium
 truncated to 16 sectors produces a logged disk error and no hang.
 
-**Why it matters:** without it, ANVIL cannot leave the floppy it was born on, and no
+**Why it matters:** without it, BICKERN cannot leave the floppy it was born on, and no
 installer is possible.
 
 **No USB hardware required.** QEMU presents a file as a USB mass storage device, which tests
@@ -196,7 +196,7 @@ is a separate, parked concern.
 **Passed 2026-11-15:** floppy boot reports marker `C` (SeaBIOS offers no INT 13h extensions
 for a floppy) and reaches milestone 10; the same image as USB mass storage reports `L` and
 reaches milestone 10 with an identical `store: region fnv=0x50370dfe`. Truncating the medium
-to 16 KB produces `ANVIL: disk read failed` and a clean halt. At 32 KB the overrun read
+to 16 KB produces `BICKERN: disk read failed` and a clean halt. At 32 KB the overrun read
 *succeeded with zeros* instead of failing - which is why reads are bounds-checked against
 capacity rather than trusting the device to complain.
 ### [x] M16 — let the policy be replaced, not the mechanisms

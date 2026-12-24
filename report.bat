@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Run the ANVIL test on THIS machine and print a block ready to paste back.
+rem Run the BICKERN test on THIS machine and print a block ready to paste back.
 rem
 rem   report.bat
 rem

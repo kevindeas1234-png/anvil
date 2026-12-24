@@ -1,4 +1,4 @@
-; ANVIL - interrupt stubs (32-bit).
+; BICKERN - interrupt stubs (32-bit).
 ; Exceptions 0..31 and IRQ0 hand control to C. The error-code rule matters:
 ; vectors 8, 10-14, 17 and 21 push a code, the rest do not, so the no-error
 ; stubs push a dummy to keep one stack layout.
