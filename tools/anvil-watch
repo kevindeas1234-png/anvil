@@ -144,9 +144,58 @@ def read_ssh_failures(window_minutes=5):
         return 0
 
 
+def owner_of(pid):
+    """What is actually behind this socket, in words a person can act on.
+
+    /proc/<pid>/cmdline gives the script name, which is the name the operator knows
+    (anvil-web, llama-server, OpenRGB); ss alone gives only "python3", which is the name
+    of everything and therefore of nothing.
+    """
+    try:
+        with open("/proc/%s/cmdline" % pid, "rb") as handle:
+            parts = handle.read().split(b"\x00")
+        names = [p.decode("utf-8", "replace") for p in parts if p]
+        # Prefer the SCRIPT over the interpreter: "python3 /usr/local/bin/anvil-web" must read
+        # as anvil-web, or every Python service on this machine is called python3 and the
+        # owner field tells nobody anything. An absolute interpreter path (/usr/bin/python3)
+        # is exactly the trap that made the first version of this print "python3".
+        paths = [n for n in names if "/" in n and not n.startswith("-")]
+        scripts = [n for n in paths if not os.path.basename(n).startswith("python")]
+        for text in scripts + paths + [n for n in names if not n.startswith("-")]:
+            # sshd and friends rewrite their process title into ONE string with spaces
+            # ("sshd -D [listener] 0 of 10-100 startups"), so take the first word.
+            return os.path.basename(text.split()[0]).rstrip(":")
+    except OSError:
+        pass
+    return "pid:" + str(pid)
+
+
 def read_listeners():
-    out = run("ss -tln | tail -n +2 | awk '{print $4}' | sort -u")
-    return sorted(line for line in out.splitlines() if line)
+    """Listening sockets, each with the process that owns it.
+
+    THE POINT IS THE OWNER, NOT THE ADDRESS. On 2026-12-24 this check raised a security
+    alert whose entire text was a list of addresses: `new listening socket(s): 0.0.0.0:22,
+    0.0.0.0:8090, 127.0.0.1:6742, ...`. Nobody could tell from that which of them was our
+    own phone console (anvil-web on 8090) and which might be an intruder, so the alarm read
+    as a threat when it was a new service. An alarm that cannot tell its own service from an
+    intruder is an alarm people learn to ignore - the lesson of row 53, in a new place.
+
+    "addr owner" is also what gets baselined, so a *change of owner* on a socket is as
+    visible as a new socket.
+    """
+    out = run("ss -tlnp 2>/dev/null | tail -n +2")
+    entries = set()
+    for line in out.splitlines():
+        columns = line.split()
+        if len(columns) < 4:
+            continue
+        address = columns[3]
+        owner = ""
+        if "pid=" in line:
+            pid = line.split("pid=", 1)[1].split(",", 1)[0]
+            owner = owner_of(pid.strip())
+        entries.add(("%s %s" % (address, owner)).strip())
+    return sorted(entries)
 
 
 def read_shell_users():
