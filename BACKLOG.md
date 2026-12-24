@@ -41,6 +41,17 @@ asserted by `verify.py` on fields, with unknown ids, `seq` gaps and bad checksum
 **Pass:** a corrupted record, a missing `seq` and an unknown `id` each make the suite FAIL.
 **Spec:** `M20-AGENT-INTERFACE.md`.
 
+### [ ] M35 - the bench: how the resident AI grows, and how we know it did
+Knowledge cannot live in fixed weights, so it lives in records attached to evidence and scored against
+tasks. A bounded bench (the guest, read-only host probes, one sacrificial disk, allowlisted fetch), a
+notebook with evidence / falsifier / scope / retired and **search**, and a score written to `BENCH.md`
+before and after each batch of lessons.
+**Pass:** a question it cannot answer becomes a bounded test, a measurement, a lesson with a falsifier -
+and a later session retrieves that lesson by search and uses it; the score improves with no regression,
+and a deliberately wrong lesson is caught by its own falsifier and marked wrong.
+**Spec:** `M35-BENCH.md`. **Why before more agent features:** without retrieval and scoring, "it is
+learning" is a story rather than a number.
+
 ### [ ] M34 — the pritchel hole: the interface between kernel and human interface
 **Spec now written, and it contains a fork the owner has to choose:** .
 Route **C** (document the records as the interface, run nothing on the machine) is nearly free and
