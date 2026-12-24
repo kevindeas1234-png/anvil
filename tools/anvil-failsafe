@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""anvil-failsafe - stop the machine when an alert means something is being damaged.
+
+    anvil-failsafe              one pass: arm, or trip if armed long enough
+    anvil-failsafe --status     what it sees now, and how long it has been armed
+    anvil-failsafe --clear      acknowledge and disarm (records who and why)
+    anvil-failsafe --dry-run    do everything except the poweroff
+    anvil-failsafe --test-heat C   pretend the CPU is at C (for testing the trip)
+
+WHICH ALERTS ARM IT, AND WHICH DO NOT
+
+Three kinds of alert exist on this machine and only two of them justify stopping it:
+
+  heat        sustained CPU above the limit. **This protects hardware.** A machine left at
+              95 C with nobody in the room does damage that cannot be undone; stopping is
+              the only thing that helps.
+  storage     a drive reporting FAILING, or uncorrectable sectors rising. **This protects
+              data.** It does not save the drive - a failing drive is failing - but it stops
+              the writing that a failing drive turns into corruption.
+  security    an intruder, a new listener, a probe. **This does NOT arm it.** Powering off
+              does nothing to an attacker who is on the network rather than in the machine,
+              and it destroys the evidence of what they did. A machine that shuts down when
+              it is attacked is a machine that can be silenced by knocking on the door.
+
+So the security watch keeps its red lights and its record, and this tool says in its own log
+that it looked and declined, with the reason. A failsafe that fires on everything is a
+failsafe that will one day stop the machine in the middle of a four-hour download and teach
+everybody to disable it.
+
+WHAT IT DOES BEFORE IT STOPS ANYTHING
+
+Writes the reason to `/srv/anvil-data/failsafe/log.jsonl` first - durably, on the data disk -
+then syncs, then powers off. If it cannot write the record it does not power off, because a
+shutdown nobody can explain afterwards is worse than a hot machine that is still running.
+
+It is armed only for ARM_SECONDS (15 minutes) and only while the condition persists: a single
+reading is a reading, and one hot sample is not a hot machine. Any acknowledgement disarms it.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+
+# --- paths shared between tools ------------------------------------------------------
+#
+# A path that one tool writes and another reads is an INTERFACE, exactly like a unit name
+# or an SSH key. The rename to BICKIRON moved one of these inside a single file and the
+# security alarm went silent for ten minutes (SYMPTOMS row 90) - so the definition lives in
+# ONE file now: /etc/anvil/paths.env, installed from tools/paths.env in the repository.
+#
+# Shell-compatible KEY=value, so a shell tool can ". /etc/anvil/paths.env" and a Python tool
+# can read it. If the file is missing, the tool falls back to the default written here and
+# says so once on stderr: a machine mid-upgrade must not lose its alarm to a missing file,
+# and a silent fallback is how the last one survived.
+PATHS_FILE = "/etc/anvil/paths.env"
+_said_missing = {"done": False}
+
+
+def shared_path(key, default):
+    value = None
+    try:
+        with open(PATHS_FILE) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                name, _, val = line.partition("=")
+                if name.strip() == key:
+                    value = val.strip()
+                    break
+    except OSError:
+        if not _said_missing["done"]:
+            _said_missing["done"] = True
+            print("%s: %s missing - using built-in defaults for shared paths"
+                  % (__file__, PATHS_FILE), file=sys.stderr)
+    return value or default
+
+
+STATE_DIR = shared_path("FAILSAFE_STATE_DIR", "/run/anvil-failsafe")
+ARM_FILE = os.path.join(STATE_DIR, "armed")
+LOG_DIR = "/srv/anvil-data/failsafe"
+LOG_FILE = os.path.join(LOG_DIR, "log.jsonl")
+
+ARM_SECONDS = 900            # fifteen minutes of a condition that has not cleared
+HEAT_TRIP_C = 90.0           # CPU Tctl sustained above this
+HEAT_WARN_C = 82.0           # above this it is watched and reported, not armed
+
+
+def read_thermal():
+    """CPU and GPU temperature, from the sensors the board already exposes."""
+    temps = {}
+    try:
+        for hw in os.listdir("/sys/class/hwmon"):
+            path = os.path.join("/sys/class/hwmon", hw)
+            try:
+                with open(os.path.join(path, "name")) as handle:
+                    name = handle.read().strip()
+            except OSError:
+                continue
+            if name == "k10temp":
+                try:
+                    with open(os.path.join(path, "temp1_input")) as handle:
+                        temps["cpu"] = int(handle.read().strip()) / 1000.0
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=15).stdout.strip()
+        if out:
+            temps["gpu"] = float(out.splitlines()[0])
+    except Exception:
+        pass
+    return temps
+
+
+def read_storage():
+    """FAILING or DEGRADING verdicts, by serial and role, from the health report."""
+    try:
+        out = subprocess.run(["anvil-health", "report"], capture_output=True, text=True,
+                             timeout=120).stdout
+    except Exception:
+        return [], "the health report could not be read"
+    bad, serial = [], None
+    for line in out.splitlines():
+        stripped = line.strip()
+        if stripped and "(" in stripped and stripped.split("(")[0].strip() and \
+                " " not in stripped.split("(")[0].strip():
+            serial = stripped.split("(")[0].strip()
+        if stripped.startswith("verdict") and serial:
+            verdict = stripped.split(":", 1)[1].strip() if ":" in stripped else ""
+            if verdict.startswith(("FAILING", "DEGRADING")):
+                bad.append({"serial": serial, "verdict": verdict})
+            serial = None
+    return bad, ""
+
+
+def read_security():
+    """Whether the security alarm is currently up - watched, never acted on."""
+    try:
+        with open(shared_path("SECURITY_FLAG", "/run/anvil-security/alert")) as handle:
+            expiry = int(handle.read().strip())
+        return expiry > time.time()
+    except Exception:
+        return False
+
+
+def record(entry):
+    os.makedirs(LOG_DIR, exist_ok=True)
+    entry["when"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(LOG_FILE, "a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def armed_since():
+    try:
+        with open(ARM_FILE) as handle:
+            return int(handle.read().split()[0])
+    except Exception:
+        return None
+
+
+def arm(reason):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    if armed_since() is None:
+        with open(ARM_FILE, "w") as handle:
+            handle.write("%d %s\n" % (int(time.time()), reason.replace(" ", "_")))
+        record({"event": "armed", "reason": reason, "arm_seconds": ARM_SECONDS})
+
+
+def disarm(reason, who="the check"):
+    if os.path.exists(ARM_FILE):
+        os.remove(ARM_FILE)
+        record({"event": "disarmed", "by": who, "reason": reason})
+
+
+def assess(forced_heat=None):
+    """(armed, reason, detail) from everything this machine can see."""
+    heat = read_thermal()
+    cpu = forced_heat if forced_heat is not None else heat.get("cpu")
+    reasons, detail = [], dict(heat)
+    if cpu is not None:
+        detail["cpu"] = cpu
+        if cpu >= HEAT_TRIP_C:
+            reasons.append("cpu at %.1f C, above the %.0f C limit" % (cpu, HEAT_TRIP_C))
+    gpu = heat.get("gpu")
+    if gpu is not None and gpu >= HEAT_TRIP_C:
+        reasons.append("gpu at %.1f C, above the %.0f C limit" % (gpu, HEAT_TRIP_C))
+
+    bad, problem = read_storage()
+    if bad:
+        for item in bad:
+            reasons.append("%s is %s" % (item["serial"], item["verdict"]))
+    elif problem:
+        detail["storage_note"] = problem
+
+    if read_security():
+        detail["security_alert"] = True
+        detail["security_note"] = ("the security alarm is up; this failsafe does not act on "
+                                   "it - powering off does not reach an attacker and destroys "
+                                   "the evidence")
+    return bool(reasons), "; ".join(reasons), detail
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--status", action="store_true")
+    parser.add_argument("--clear", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--test-heat", type=float)
+    args, _unknown = parser.parse_known_args(argv)
+
+    forced = args.test_heat
+    if forced is None and os.environ.get("ANVIL_FAILSAFE_TEST_HEAT"):
+        forced = float(os.environ["ANVIL_FAILSAFE_TEST_HEAT"])
+
+    if args.clear:
+        disarm("acknowledged by hand", who=os.environ.get("SSH_CONNECTION", "local"))
+        print("failsafe disarmed and recorded")
+        return 0
+
+    armed, reason, detail = assess(forced)
+    since = armed_since()
+    waited = int(time.time()) - since if since else 0
+
+    if args.status:
+        print("condition: %s" % (reason if armed else "nothing that justifies stopping"))
+        print("detail:    %s" % json.dumps(detail, sort_keys=True))
+        if since:
+            print("armed:     yes, %d s ago, trips at %d s" % (waited, ARM_SECONDS))
+        else:
+            print("armed:     no")
+        return 0
+
+    if not armed:
+        if since is not None:
+            disarm("the condition cleared on its own")
+        return 0
+
+    arm(reason)
+    since = armed_since()
+    waited = int(time.time()) - since
+
+    if args.dry_run:
+        record({"event": "would-trip" if waited >= ARM_SECONDS else "would-arm",
+                "reason": reason, "waited_s": waited, "detail": detail, "dry_run": True})
+        print("%s: %s (%d s of %d)" % ("would power off" if waited >= ARM_SECONDS
+                                       else "would arm", reason, waited, ARM_SECONDS))
+        return 0
+
+    if waited < ARM_SECONDS:
+        print("armed %d s ago: %s (trips at %d s)" % (waited, reason, ARM_SECONDS))
+        return 0
+
+    # The record first, then the sync, then the power. In that order, because a shutdown
+    # nobody can explain afterwards is worse than a hot machine still running.
+    record({"event": "tripping", "reason": reason, "waited_s": waited, "detail": detail})
+    try:
+        with open(os.path.join(LOG_DIR, "REASON.txt"), "w") as handle:
+            handle.write("anvil-failsafe powered this machine off at %s\n\n%s\n\n"
+                         "detail: %s\n\nTo stop this happening again, fix the cause and run:\n"
+                         "    anvil-failsafe --clear\n"
+                         % (time.strftime("%Y-%m-%d %H:%M:%S"), reason,
+                            json.dumps(detail, sort_keys=True)))
+    except OSError as exc:
+        record({"event": "refused-to-trip",
+                "reason": "the reason could not be written: %r" % (exc,)})
+        print("not powering off: the reason could not be written (%r)" % (exc,))
+        return 1
+
+    print("TRIPPING after %d s: %s" % (waited, reason))
+    subprocess.run(["sync"])
+    sys.stdout.flush()
+    subprocess.run(["systemctl", "poweroff"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

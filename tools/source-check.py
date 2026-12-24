@@ -44,6 +44,23 @@ def ssh(command, stdin_bytes=None):
                           input=stdin_bytes, capture_output=True, timeout=300)
 
 
+def looks_like_a_script(path):
+    """A text file with no extension that starts with a shebang.
+
+    The node's tools are mostly extension-less (anvil-watch, anvil-failsafe, anvil-nightly),
+    and this check skipped every one of them because it filtered on extension alone. That is
+    how anvil-failsafe - the 15-minute unattended-shutdown guard - came to exist only on the
+    machine and nowhere in the repository, and stayed that way (SYMPTOMS row 91).
+    """
+    if os.path.splitext(path)[1]:
+        return False
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return False
+
+
 def wanted(rel):
     """Is this a file worth comparing?
 
@@ -53,7 +70,7 @@ def wanted(rel):
     What the agent needs is the source and the documents, not the tools used to build them.
     """
     ext = os.path.splitext(rel)[1].lower()
-    if ext not in EXT:
+    if ext not in EXT and not looks_like_a_script(os.path.join(ROOT, rel)):
         return False
     depth = rel.count("/")
     if depth == 0:

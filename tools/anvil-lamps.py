@@ -34,13 +34,48 @@ import urllib.request
 ORGB = "/opt/openrgb/squashfs-root/usr/bin/OpenRGB"
 DEVICE = ["--client", "127.0.0.1:6742", "-d", "0", "-z", "0", "-sz", "60", "-m", "Direct"]
 METRICS = "http://127.0.0.1:8080/metrics"
-SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
-STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
+# --- paths shared between tools ------------------------------------------------------
+#
+# A path that one tool writes and another reads is an INTERFACE, exactly like a unit name
+# or an SSH key. The rename to BICKIRON moved one of these inside a single file and the
+# security alarm went silent for ten minutes (SYMPTOMS row 90) - so the definition lives in
+# ONE file now: /etc/anvil/paths.env, installed from tools/paths.env in the repository.
+#
+# Shell-compatible KEY=value, so a shell tool can ". /etc/anvil/paths.env" and a Python tool
+# can read it. If the file is missing, the tool falls back to the default written here and
+# says so once on stderr: a machine mid-upgrade must not lose its alarm to a missing file,
+# and a silent fallback is how the last one survived.
+PATHS_FILE = "/etc/anvil/paths.env"
+_said_missing = {"done": False}
+
+
+def shared_path(key, default):
+    value = None
+    try:
+        with open(PATHS_FILE) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                name, _, val = line.partition("=")
+                if name.strip() == key:
+                    value = val.strip()
+                    break
+    except OSError:
+        if not _said_missing["done"]:
+            _said_missing["done"] = True
+            print("%s: %s missing - using built-in defaults for shared paths"
+                  % (__file__, PATHS_FILE), file=sys.stderr)
+    return value or default
+
+
+SIGNAL = shared_path("LAMPS_SIGNAL", "/run/anvil-lamps/signal")   # the agent writes it
+STATE_FILE = shared_path("LAMPS_STATE", "/run/anvil-lamps/state")  # published for readers
 # This path is an INTERFACE between two tools: anvil-watch writes it and anvil-failsafe
 # reads it. The rename to BICKIRON carried it along and the lamps stopped seeing
 # security alerts - silently, because the read is wrapped in except. A path shared by
 # two programs is not the project's name to change (SYMPTOMS row 90).
-SECURITY_FLAG = "/run/anvil-security/alert"   # written by anvil-watch, with an expiry
+SECURITY_FLAG = shared_path("SECURITY_FLAG", "/run/anvil-security/alert")
 
 # The scheme a person already knows from indicator lights:
 #
