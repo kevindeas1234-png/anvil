@@ -10,6 +10,7 @@ the audit pull lost its marker string.
 """
 
 import json
+import subprocess
 import sys
 import urllib.request
 
@@ -28,6 +29,22 @@ MAX_TOKENS = 1200
 THINK_BY_DEFAULT = False
 
 
+BRIEF = "/usr/local/bin/anvil-brief"
+
+SYSTEM = (
+    "You are the resident model on node-0001, an AOS machine. Answer ONLY from the FACTS "
+    "given in the user message. Every fact line begins with the file or command it came "
+    "from. Rules, in order: (1) if the facts do not answer the question, say exactly what "
+    "is missing - never invent a number, a hostname, a service, an event or a reason; "
+    "(2) prefer quoting the fact over paraphrasing it; (3) if the facts contradict each "
+    "other, say both and say they disagree; (4) be brief - two or three sentences unless "
+    "asked for more; (5) use the facts' own words - do NOT upgrade a new listening socket "
+    "into a breach, an attack or an intruder unless the facts say so, because a false alarm "
+    "is a fault here too. You are not a general assistant; you are the machine's account "
+    "of itself."
+)
+
+
 def main(argv):
     think = "--think" in argv
     speak = "--speak" in argv
@@ -36,9 +53,53 @@ def main(argv):
         print("no prompt on stdin", file=sys.stderr)
         return 2
 
+    # THE FACTS, OR NOTHING AT ALL.
+    #
+    # Until 2026-12-24 this sent the bare question to the model: no brief, no machine state,
+    # nothing. Asked "details of the intruder alert" it had no idea - correctly, because it
+    # had been told nothing - and a small model with no facts will either invent an answer or
+    # shrug, both of which this project treats as a fault. The brief is cheap (a few KB) and
+    # every line of it names the file or command it came from, so an answer can be checked.
+    brief = ""
+    try:
+        result = subprocess.run([BRIEF], capture_output=True, text=True, timeout=180)
+        brief = (result.stdout or "").strip()
+    except Exception as exc:
+        # SAY SO. The first version of this patch let a failed brief fall through to a
+        # silent exit 2 - no answer, no reason - which is the fault this project keeps
+        # writing down (SYMPTOMS row 90's shape). A question that cannot be answered from
+        # facts still deserves an account of why.
+        print("anvil-ask: the brief could not be gathered (%r); answering without facts "
+              "would be guessing, so refusing" % (exc,), file=sys.stderr)
+        return 2
+
+    if not brief:
+        print("anvil-ask: the brief was empty - refusing to answer from nothing",
+              file=sys.stderr)
+        return 2
+
+    # THE LINE THAT MATTERS, read last.
+    #
+    # With the brief in place the model finally answered from facts - and still said an
+    # alert was "still raised" when the brief said, in plain words, that it was not. A small
+    # model attends most to the END of its context, so the current-state lines are repeated
+    # immediately before the question, labelled as the authority. The alternative is to let
+    # it summarise the log and hope, which is how a confident wrong answer gets trusted.
+    current = [line for line in brief.splitlines()
+               if line.lstrip("- ").startswith(("[security]", "[lamps]", "[anvil-failsafe]"))]
+    now = ("\n".join(current) if current
+           else "no current-state facts were gathered - say so rather than assuming")
+
     body = json.dumps({
         "model": "anvil-node",
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": "FACTS about this machine, gathered by anvil-brief "
+                                        "a moment ago:\n\n" + brief +
+                                        "\n\nCURRENT STATE - these lines are the authority "
+                                        "for \"now\", whatever the history above says:\n" + now +
+                                        "\n\nQUESTION: " + prompt},
+        ],
         "max_tokens": MAX_TOKENS,
         "chat_template_kwargs": {"enable_thinking": think},
         "temperature": 0.3,
@@ -62,7 +123,9 @@ def main(argv):
     if speak:
         # One sentence is what a person can absorb; the rest stays on screen.
         spoken = text.replace("\n", " ")[:280]
-        import subprocess
+        # No local "import subprocess" here: an import inside a function makes the name
+        # local to the whole function, so the earlier use above raised UnboundLocalError
+        # and the tool refused to answer at all (found a minute after deploying it).
         subprocess.run(["anvil-say", spoken], timeout=300)
     return 0
 

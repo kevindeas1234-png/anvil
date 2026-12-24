@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""anvil-brief - a short, sourced statement of what this machine is, right now.
+
+    anvil-brief          the brief, for a prompt
+    anvil-brief --check  lines that could not be sourced, and why
+
+WHY IT IS GENERATED AND NOT WRITTEN
+
+A hand-written "here is what ANVIL is" paragraph is a second source of truth, and it
+drifts the first time the kernel changes. This builds the brief from the machine's own
+files on every call, and puts the SOURCE in front of every line:
+
+    - [kernel/store.c] STORE_CAPACITY = ... (the comment on that line says: 4092)
+
+That does two things. The model gets facts it did not have to recall, and each fact is
+checkable - a reader opens store.c and sees the same number, and the model can say where
+it got it instead of asserting.
+
+Three rules this file follows:
+
+  * no number is computed here that the machine states itself. Where the kernel writes
+    its value only in a comment, the comment is quoted and laboured as a comment;
+  * a line that cannot be sourced is printed as a finding, not dropped. A brief that
+    quietly omits what it could not read teaches the model that the machine is simpler
+    than it is;
+  * measurements come from the tools that already measure, so the brief cannot disagree
+    with what the panel shows.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+OS_ROOT = os.environ.get("ANVIL_OS_ROOT", "/home/striker/work/OS")
+MAX_OPEN_MILESTONES = 5
+MAX_CHARS = 2000
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def one_line(text, limit=140):
+    return " ".join(str(text).split())[:limit]
+
+
+def define(path, name):
+    """A #define with its value.
+
+    STORE_CAPACITY is written as an expression with the answer in a trailing comment. A
+    model handed the expression cannot divide it reliably, so the comment is quoted - and
+    labelled a comment, because that is what it is. This file does not compute it.
+    """
+    text = read(os.path.join(OS_ROOT, path))
+    match = re.search(r"^#define\s+" + re.escape(name) + r"\s+(.+)$", text, re.M)
+    if not match:
+        return None
+    rest = match.group(1)
+    comment = ""
+    if "/*" in rest:
+        rest, _, tail = rest.partition("/*")
+        comment = tail.split("*/")[0].strip()
+    value = rest.strip()
+    if comment:
+        # The VALUE first, the expression second. The brief used to lead with
+        # "((16384u - DATA_START) / REC_SECTORS)" and leave the answer in a trailing remark;
+        # both models then answered 16384 - the only number they could see plainly. A brief
+        # that states a formula where a fact was asked for is a brief that invites the wrong
+        # number.
+        return "%s  (that is the value; the expression on that line is %s)" % (comment, value)
+    return value
+
+
+
+def open_milestones():
+    """The backlog's own unchecked items, so the roadmap cannot drift from the file."""
+    text = read(os.path.join(OS_ROOT, "BACKLOG.md"))
+    return [one_line(m.group(1), 72)
+            for m in re.finditer(r"^### \[ \] (M\d+[^\n]*)", text, re.M)]
+
+
+def run(command, timeout=60):
+    try:
+        return subprocess.run(command, capture_output=True, text=True,
+                              timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def lines():
+    out = []
+
+    readme = read(os.path.join(OS_ROOT, "README.md"))
+    prose = next((l.strip() for l in readme.splitlines()
+                  if l.strip() and not l.lstrip().startswith(("#", "|", "!", "-", "`"))),
+                 "ANVIL")
+    out.append("[README.md] %s" % one_line(prose, 160))
+
+    # How fresh is this copy? The tree the agent reads is a COPY of the operator PC's, and
+    # a copy with no date on it produced a confidently wrong answer once already: the README
+    # here said ANVIL booted from a floppy hours after it also booted from a disk.
+    receipt = read(os.path.join(OS_ROOT, "SOURCE-SYNC.txt"))
+    if receipt.strip():
+        when = receipt.splitlines()[0]
+        head = next((l for l in receipt.splitlines() if l.startswith("D:")), "")
+        out.append("[SOURCE-SYNC.txt] %s%s" % (one_line(when, 90),
+                                              ("  " + one_line(head, 70)) if head else ""))
+    else:
+        out.append("[SOURCE-SYNC.txt] absent - this copy's freshness is unknown; facts "
+                   "quoted from it may be stale (run tools/source-check.py on the PC)")
+
+    for name in ("STORE_CAPACITY", "DATA_START", "REC_SECTORS"):
+        value = define("kernel/store.c", name)
+        if value:
+            out.append("[kernel/store.c] %s = %s" % (name, value))
+
+    store = read(os.path.join(OS_ROOT, "kernel/store.c"))
+    if re.search(r"index\s*>=\s*STORE_CAPACITY", store):
+        out.append("[kernel/store.c] when every slot is used it REFUSES the write - the "
+                   "bounds check returns -1; nothing is evicted, overwritten or compacted")
+
+    block = read(os.path.join(OS_ROOT, "kernel/block.c"))
+    if re.search(r"prefer\w*\s+AHCI", block, re.I):
+        out.append("[kernel/block.c] the block layer prefers AHCI over virtio when both "
+                   "are present, deliberately: on metal AHCI is the only driver that can "
+                   "exist")
+
+    # --- security: what the machine's own alarm last said -------------------------
+    #
+    # Added 2026-12-24 because the owner asked the resident model for "details of the
+    # intruder alert" and it had no idea: the brief carried every fact about the kernel and
+    # nothing about the alert, so the model could only guess (SYMPTOMS row 93). An answer
+    # that cannot be sourced is worse than no answer here - the whole point of this machine
+    # is that a claim about it can be checked.
+    flag = read("/run/anvil-security/alert").strip()
+    if flag:
+        out.append("[security] an alert is RAISED and armed until epoch %s; the watch line "
+                   "below says what it saw" % flag.split()[0])
+    else:
+        out.append("[security] no security alert is raised now (the flag file is absent)")
+
+    lamp_state = read("/run/anvil-lamps/state").strip()
+    if lamp_state:
+        out.append("[lamps] the case lights are saying: %s" % lamp_state)
+
+    watch_log = run(["journalctl", "-u", "anvil-watch", "-n", "60", "--no-pager"], 30)
+    alerts = [l for l in watch_log.splitlines() if "ALERT" in l]
+    if alerts:
+        for line in alerts[-3:]:
+            out.append("[anvil-watch] %s" % one_line(line, 220))
+    else:
+        out.append("[anvil-watch] no ALERT line anywhere in the last 60 journal lines")
+
+    failsafe = run(["anvil-failsafe", "--status"], 25)
+    armed = re.search(r"armed:\s*(\w+)", failsafe)
+    if armed:
+        out.append("[anvil-failsafe] armed: %s (it stops the machine 15 min after an "
+                   "unattended alert that justifies it)" % armed.group(1))
+
+    audit = run(["auditctl", "-s"], 20)
+    enabled = re.search(r"enabled\s*=?\s*(\d)", audit)
+    if enabled:
+        out.append("[auditctl -s] enabled=%s (2 means the rules are immutable until a "
+                   "reboot - neither root nor the agent can delete them)" % enabled.group(1))
+    else:
+        out.append("[auditctl -s] unreadable - that is a finding, not a blank")
+
+    stat = run(["stat", "-c", "%U:%G mode %a", "/home/striker/work/journal.jsonl"], 20)
+    if stat.strip():
+        out.append("[/home/striker/work/journal.jsonl] %s - the agent owns it, so the agent "
+                   "CAN rewrite its own log; what it cannot touch is the kernel's audit "
+                   "record" % one_line(stat, 40))
+
+    open_ms = open_milestones()
+    if open_ms:
+        out.append("[BACKLOG.md] still unchecked: " + "; ".join(open_ms[:MAX_OPEN_MILESTONES]))
+    else:
+        out.append("[BACKLOG.md] no unchecked milestones%s"
+                   % ("" if os.path.isdir(OS_ROOT) else " - and the source tree is missing"))
+    for spec, what in (("M27-FRAMEBUFFER.md", "screen output"),
+                       ("M28-KEYBOARD.md", "keyboard input")):
+        text = read(os.path.join(OS_ROOT, spec))
+        status = re.search(r"\*\*Status:\*\* ([^\n.]+)", text) if text else None
+        verdict = one_line(status.group(1), 60) if status else "no status line - unbuilt"
+        line = "[%s] %s: %s" % (spec, what, verdict)
+        # Derived, and labelled as derived: if the specification is not built, whatever is on
+        # this machine's monitor is not ANVIL. Saying so stops a model - or a reader - from
+        # concluding that a working screen means the kernel can draw.
+        if spec == "M27-FRAMEBUFFER.md" and ("specification" in verdict or "unbuilt" in verdict):
+            line += " - so the screen on this machine is Debian's, not ANVIL's"
+        out.append(line)
+
+    space = run(["anvil-health", "space"])
+    keep = [l for l in space.splitlines() if l.startswith("space ")]
+    keep += [l for l in space.splitlines() if "mount=/ total_gb" in l]
+    out.append("[anvil-health space] %s"
+               % (" | ".join(one_line(l, 90) for l in keep[:3]) if keep
+                  else "produced nothing - a finding"))
+
+    services = run(["anvil-services"])
+    keep = [l.split("level=")[0].strip() for l in services.splitlines() if l.strip()]
+    out.append("[anvil-services] %s"
+               % (" | ".join(keep[:6]) if keep else "produced nothing - a finding"))
+
+    lessons = run(["anvil-lessons", "context", "1"]).strip()
+    if lessons and "no lessons" not in lessons:
+        out.append("[lessons] " + one_line(lessons, 400))
+    return out
+
+
+def main(argv):
+    body = lines()
+    text = "\n".join("- " + line for line in body)
+    if len(text) > MAX_CHARS:
+        text = text[:MAX_CHARS] + "\n- (cut here to stay inside the budget)"
+    if "--check" in argv:
+        unsourced = [l for l in body if "unreadable" in l or "produced nothing" in l
+                     or "missing" in l or "no status line" in l]
+        print("%d line(s), %d unsourced, %d characters" % (len(body), len(unsourced), len(text)))
+        for line in unsourced:
+            print("  ! " + line)
+        return 1 if unsourced else 0
+    print("WHAT THIS MACHINE IS, GENERATED FROM ITS OWN FILES (source in brackets):")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
