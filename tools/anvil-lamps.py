@@ -36,7 +36,11 @@ DEVICE = ["--client", "127.0.0.1:6742", "-d", "0", "-z", "0", "-sz", "60", "-m",
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
-SECURITY_FLAG = "/run/bickiron-security/alert"   # written by anvil-watch, with an expiry
+# This path is an INTERFACE between two tools: anvil-watch writes it and anvil-failsafe
+# reads it. The rename to BICKIRON carried it along and the lamps stopped seeing
+# security alerts - silently, because the read is wrapped in except. A path shared by
+# two programs is not the project's name to change (SYMPTOMS row 90).
+SECURITY_FLAG = "/run/anvil-security/alert"   # written by anvil-watch, with an expiry
 
 # The scheme a person already knows from indicator lights:
 #
@@ -207,12 +211,47 @@ def signal_colour():
     return None
 
 
+# --- the screen is a lamp too -------------------------------------------------------
+#
+# The panel blanks after ten minutes without input, deliberately: a static image on a TV
+# is a burn-in risk, the machine's state is already carried physically by the case lights,
+# and there is nobody to read it when nobody is there. But an ALERT is the one moment the
+# screen is worth lighting: red across the room that nobody can see is half an alert.
+#
+# Guarded and debounced, because this runs in a loop that can pass every second: no xset,
+# no X, or a screen that is already on costs nothing, and a repeated force-on every sixty
+# seconds cannot fight the blanking.
+XSET = "/usr/bin/xset"
+SCREEN = ":0"
+_wake = {"at": 0.0}
+
+
+def wake_screen():
+    """Bring the panel back for an alert. Safe to call in a loop."""
+    now = time.time()
+    if now - _wake["at"] < 60:
+        return False
+    _wake["at"] = now
+    if not os.path.exists(XSET):
+        return False
+    rc, _ = run([XSET, "-display", SCREEN, "dpms", "force", "on"], timeout=5)
+    return rc == 0
+
+
 def apply_colour(hex_rgb):
     rc, _ = run([ORGB] + DEVICE + ["-c", hex_rgb], timeout=15)
     return rc == 0
 
 
 def main():
+    # A branch nobody can make fail is decoration. This runs the wake path once, so the
+    # alert-to-screen wiring can be checked on demand:
+    #     anvil-lamps --wake-test
+    if "--wake-test" in sys.argv[1:]:
+        ok = wake_screen()
+        print("wake_screen ->", "sent" if ok else "not sent (no xset, or debounced)")
+        return 0 if ok else 1
+
     if not os.path.exists(ORGB):
         print("OpenRGB not found at " + ORGB, file=sys.stderr)
         return 1
@@ -254,6 +293,11 @@ def main():
             state = "standby"
 
         last_tokens = tokens
+
+        # An alert lights the screen as well as the case. TESTED by writing the security
+        # flag by hand, not by assuming: see WORKLOG for the run.
+        if state in ("alert", "security"):
+            wake_screen()
 
         # Publish the state so other things (the desktop console, a person with
         # cat) can read what the lights are saying without decoding colours.
