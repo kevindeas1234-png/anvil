@@ -43,8 +43,11 @@ Everything after the 1.0 cut, same day. Listed because a release that quietly gr
   a future rename cannot make 90 old logs unverifiable. (SYMPTOMS 88.)
 - **`tools/anvil-where`**: where the machine is, in three labelled tiers - declared, derived offline,
   derived online - with the online guess deliberately kept out of the model's prompt.
-- **`tools/installed-check.py`**: compares the tools that *run* on the node with the tree, which nothing
-  did before - three stale copies caused three incidents in one day. (SYMPTOMS 95.)
+- **`tools/installed-check.py` and `tools/deploy-node.py`**: the first compares the tools that
+  *run* on the node with the tree (nothing did, and three stale copies caused three incidents in
+  one day); the second refuses to overwrite a file that differs without an explicit `--force`,
+  because the repository has been the stale side before. Proven by making it refuse: the node's
+  md5 was unchanged. (SYMPTOMS 95.)
 - **`anvil-failsafe`, `anvil-brief` and `anvil-watch` are in the repository**; they existed only on the
   machine, and `source-check` had been skipping every extension-less tool. (SYMPTOMS 91.)
 
