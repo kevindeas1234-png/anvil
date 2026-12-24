@@ -542,6 +542,37 @@ def main():
     except Exception:
         pass
     system = SYSTEM
+
+    # WHAT IT MAY ACTUALLY USE, IN ITS OWN PROMPT.
+    #
+    # The owner asked it "can you access the tools you might need?" and it could not answer: the
+    # static SYSTEM text describes the tool protocol, but the *grant* list lives in
+    # capabilities.json and was only ever read per call. So the agent had no statement of its own
+    # powers - the one thing an agent most needs to know about itself.
+    #
+    # Read fresh at the start of every task, and say plainly that it cannot grant itself anything.
+    try:
+        with open(CAP_FILE) as handle:
+            table = json.load(handle)
+        granted = ", ".join(sorted((table.get("granted") or {}).keys())) or "none"
+        withheld = ", ".join(sorted((table.get("withheld") or {}).keys())) or "nothing listed"
+        where = CAP_FILE
+    except Exception as exc:
+        granted = "unknown - %r" % (exc,)
+        withheld = "unknown"
+        where = CAP_FILE
+    system += ("\n\nWHAT YOU MAY USE RIGHT NOW (read from %s at the start of this task; it is "
+               "checked again on every call, so a revocation takes effect immediately):\n"
+               "  granted: %s\n  withheld: %s\n"
+               "If a task needs something you do not have, use the request tool: say what you need "
+               "and why, and a human decides. You cannot grant yourself anything, and every grant "
+               "and refusal is written to %s. "
+               "TWO RULES ABOUT THIS, learned on 2026-12-24 when the owner asked what tools it had and "
+               "it filed a request for disk_write instead of answering: (a) when asked about your own "
+               "capabilities, ANSWER IN PROSE from the two lists above - do not call a tool; (b) file a "
+               "request only when a specific task needs what is withheld, file it ONCE, and then carry "
+               "on or answer. Repeating a request is a loop, and a loop is a failure." % (where, granted, withheld, CAP_LOG))
+
     if learned and "no lessons" not in learned:
         system += ("\n\nWHAT YOU LEARNED ON EARLIER TASKS (from your own hash-chained "
                    "record - if one of these contradicts what you observe now, say "

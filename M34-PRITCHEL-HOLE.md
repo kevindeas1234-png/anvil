@@ -1,6 +1,11 @@
 # M34 — the pritchel hole: how a human interface attaches to BICKIRON
 
-**Status:** specification, not built. **A design fork is open and needs the owner** — three routes,
+**Status:** specification, not built. **Route A was chosen by the owner on 2026-12-24 (Decision 32):** a
+loader and an ABI, so a program that is not the kernel can run on BICKIRON and draw through a
+documented surface. Routes B and C stay in this file because the reasoning behind rejecting them is part
+of the decision, not noise to be tidied away.
+
+*(The original line read: "A design fork is open and needs the owner — three routes, costed below.")* **A design fork is open and needs the owner** — three routes,
 costed below. Everything else in this file is settled.
 **Depends on:** M27 (screen), M28 (keyboard), the record (the serial log).
 **Decisions in force:** 21 (the interface is a separately licensed add-on), 23 (there is no second
@@ -85,6 +90,55 @@ BICKIRON boots headless, records everything, and answers a person who attaches a
   pritchel hole, verify it cannot touch the store.
 * **B** is the shortcut that looks cheapest and costs the most later — it puts interface code inside the
   machine's boot path, which is the shape of every fault in `SYMPTOMS.md` that involved the screen.
+
+## Route A, in slices
+
+A is three milestones of work, so it is sliced. Each slice stands alone, is verifiable, and leaves the
+machine worth having even if the next one never happens.
+
+### A1 — load one image and call it
+
+Reserve an LBA range on the boot medium for a separate program (the way the kernel is loaded today - no
+filesystem needed yet), load it, jump to it in ring 0, and have it make **one** documented call:
+`panel_cell(x, y, ch, attr)`. It draws a line and returns.
+
+* **Pass:** an image that is not the kernel draws one line at 1024x768, returns cleanly, and the kernel
+  carries on to its shell. The suite passes with *and* without the image present (Decision 24).
+* **Why first:** it proves the whole shape - separation on the medium, a load, a call, a return - before
+  any of the hard parts.
+
+### A2 — a fault inside it must not cost the machine
+
+Give the loaded program its own page tables (or at least a bounded region and a fault handler that
+returns to the kernel), so a wild store in interface code is a **stopped program**, not a dead machine.
+
+* **Pass:** a deliberately faulty image loads, faults, and the machine prints the reason, unloads it, and
+  reaches its own shell - the same injection discipline as `AOS_SCREEN_FAULT`.
+
+### A3 — the ABI itself
+
+The five calls in the table below (`panel_cell`, `panel_clear`, `panel_cursor`, `key_next`,
+`record_poll`), documented and **versioned** like the store format, with a written list of what a program
+may assume.
+
+* **Pass:** a program written against the document alone - no kernel source read - draws text, reads a
+  key and reads the records. Anything it needed that is not in the document is a finding.
+
+### A4 — Pritchel's first panel, on BICKIRON
+
+The add-on's first panel, drawn through the ABI. **Not Tk** - Tk cannot come, so the panels are redrawn:
+one interface, one behaviour, new code underneath (Decision 23 tested, not quoted).
+
+* **Pass:** the node's own screen shows one live panel drawn by a separately licensed program running on
+  the kernel, with the kernel still able to boot without it.
+
+### What A needs that does not exist yet
+
+* a **memory story** - paging is one flat identity map today; A2 is where that changes
+* a **program header** on the medium (name, load address, size, ABI version, checksum) - the store
+  already does this for records, so the pattern is established
+* an **ABI version identifier**, separate from the project version and the store format: three numbers,
+  each counting a different thing, is Decision 29 applied forward
 
 ## The surface itself, whichever route
 
