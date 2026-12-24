@@ -30,6 +30,8 @@ extern u32  irq_table[16];
 extern u32  bios_disk_write(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern u32  bios_test(void);
 extern u32  bios_disk_reset(u32 drive);
+extern const char *store_fmt_id(void);     /* the on-disk format id, e.g. AOSRS001 */
+extern u32 store_fmt_version(void);
 extern u32  bios_disk_params(u32 drive);
 extern u32  bios_disk_read(u32 drive, u32 lba, u32 count, u32 buf_phys);
 extern void isr_irq0(void);
@@ -1637,6 +1639,15 @@ void kmain(u32 boot_info_addr)
 
     report_e820(bi);
     report_video(bi);
+
+    /* A log that says which format wrote it can always be graded later: the checker does
+     * not have to guess the era from the banner, and a rename cannot confuse it. This
+     * exists because 90 logs became unverifiable for an afternoon when the format's
+     * identifier changed with the project's name (SYMPTOMS row 88). */
+    evt_begin("boot.model");
+    evt_str("fmt", store_fmt_id());
+    evt_u32("v", store_fmt_version());
+    evt_end();
     con_step(8);
     con_note("e820");
     enable_paging();

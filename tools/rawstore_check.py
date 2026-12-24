@@ -62,8 +62,11 @@ def lba_of(index: int) -> int:
     return DATA_START + index * REC_SECTORS
 
 
-def superblock(count: int) -> bytes:
-    body = struct.pack("<8sIIII", SB_MAGIC, VERSION, REC_SECTORS, DATA_START, count)
+def superblock(count: int, magic: bytes = SB_MAGIC) -> bytes:
+    """The superblock, with the format identifier as an argument so a *historical*
+    format can still be modelled (verify.py's EPOCHS). A checker has to be able to
+    reconstruct yesterday's disk, or yesterday's log cannot be graded."""
+    body = struct.pack("<8sIIII", magic, VERSION, REC_SECTORS, DATA_START, count)
     block = body + struct.pack("<I", fnv1a(body))
     return block.ljust(SECTOR, b"\0")
 

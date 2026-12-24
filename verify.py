@@ -20,7 +20,9 @@ import re
 import sys
 
 M0_MARKERS = (
-    "AOS KERNEL ONLINE",
+    # The oldest milestone, and the three names this machine has had: the asm kernel called
+    # itself AOS, the C kernel ANVIL, and from 2026-12-24 BICKERN. Any of them is this.
+    ("AOS KERNEL ONLINE", "ANVIL KERNEL ONLINE", "BICKERN KERNEL ONLINE"),
     "memory: ",
     " KB conventional",
 )
@@ -57,10 +59,15 @@ M13_MARKERS = (
     "panic: halted",
 )
 
+# One machine, two names on the record: BICKERN from 2026-12-24, ANVIL before it. The log
+# decides which it is, and a marker is satisfied by either spelling - the alternative was
+# rewriting 90 logs, which is not a thing this project does.
 M4_MARKERS = (
-    "BICKERN KERNEL ONLINE",
-    "bickern: started",
-    "bickern: serial online",
+    # Three names, one machine: AOS in the earliest logs, ANVIL until 2026-12-24, BICKERN
+    # after it. The log's own words decide the era; no evidence is rewritten to suit a tool.
+    ("BICKERN KERNEL ONLINE", "ANVIL KERNEL ONLINE", "AOS KERNEL ONLINE"),
+    ("bickern: started", "anvil: started"),
+    ("bickern: serial online", "anvil: serial online"),
 )
 
 M7_MARKERS = (
@@ -110,6 +117,10 @@ except ImportError:
         import rawstore_check as storeref
     except ImportError:
         storeref = None
+try:
+    import mkdisk as diskref          # the medium's bytes, for the epoch being graded
+except ImportError:
+    diskref = None
 
 LBA_MARKER = 2048
 
@@ -149,13 +160,55 @@ STAGE_MARKERS = (
 )
 
 
-def store_expectations(count: int = 64) -> dict | None:
+# --- epochs: what the machine's on-disk format and test medium looked like, when ----
+#
+# A log is evidence of what happened. It is never rewritten to suit a later tool. So when
+# the *format* changes - which a rename did on 2026-12-24, because the superblock magic was
+# branded - the checker has to be able to grade an old log against the model of its own
+# time, or the log stops being evidence and becomes a document you have to trust.
+#
+# A log says which era it belongs to: `evt id=boot.model fmt=... v=...` from 2026-12-24
+# onwards, and before that its own banner (ANVIL vs BICKERN) is enough.
+EPOCHS = {
+    "AOSRS001": {
+        "label": "AOS record store 001",
+        "since": "2026-12-24",
+        "magic": b"AOSRS001",
+        "disk": b"AOS VIRTIO TEST SECTOR 0",
+        "marker": b"AOS LBA 2048 MARKER",
+        "banners": ("BICKERN KERNEL ONLINE", "bickern: started"),
+    },
+    "ANVILRS1": {
+        "label": "ANVIL record store 1",
+        "since": "before 2026-12-24",
+        "magic": b"ANVILRS1",
+        "disk": b"ANVIL VIRTIO TEST SECTOR 0",
+        "marker": b"ANVIL LBA 2048 MARKER",
+        "banners": ("ANVIL KERNEL ONLINE", "anvil: started"),
+    },
+}
+CURRENT_EPOCH = "AOSRS001"
+
+
+def detect_epoch(text: str) -> str:
+    """Which model does this log belong to? Its own words decide, not today's code."""
+    match = re.search(r"evt id=boot\.model [^\n]*fmt=(\S+)", text)
+    if match and match.group(1) in EPOCHS:
+        return match.group(1)
+    for name, epoch in EPOCHS.items():
+        for banner in epoch["banners"]:
+            if banner in text:
+                return name
+    return CURRENT_EPOCH
+
+
+def store_expectations(count: int = 64, epoch: str = CURRENT_EPOCH) -> dict | None:
     """The hashes a correct guest must print, computed independently here."""
     if storeref is None:
         return None
     sectors = storeref.DATA_START + count * storeref.REC_SECTORS
     image = bytearray(sectors * storeref.SECTOR)
-    image[0:storeref.SECTOR] = storeref.superblock(count)
+    image[0:storeref.SECTOR] = storeref.superblock(count, EPOCHS[epoch]["magic"])
     for index in range(count):
         start = storeref.lba_of(index) * storeref.SECTOR
         image[start:start + storeref.REC_SIZE] = storeref.record(
@@ -191,6 +244,7 @@ EVT_FIELDS = {
     "boot.e820":    ("entries", "usable_kb"),
     "boot.video":   ("mode", "width", "height", "bpp", "pitch", "set"),
     "input.line":   ("keys", "hex"),
+    "boot.model":   ("fmt", "v"),   # the log names the format that wrote it
     "page.on":      ("verified",),
     "heap.ok":      ("arena", "size_kb"),
     "virtio.read":  ("lba", "hash"),
@@ -376,6 +430,12 @@ def check(path: str, require_lba: bool = False,
         print(f"  | {line}")
     print("  -----------")
 
+    # Which era is this log from? It decides what the medium and the store format were,
+    # and therefore what a correct run looks like. Old logs are never rewritten to match
+    # a later tool: the tool is the thing that moves.
+    epoch = detect_epoch(text)
+    print(f"  epoch: {epoch} ({EPOCHS[epoch]['label']}, {EPOCHS[epoch]['since']})")
+
     reached = [marker for marker in STAGE_MARKERS if marker in text]
     if reached:
         print(f"  last stage marker: {reached[-1]!r}")
@@ -464,11 +524,22 @@ def check(path: str, require_lba: bool = False,
                   f"(host expects 0x{expected_fnv:08x})")
             ok = ok and lba_ok and fnv_ok
 
-    def require(markers: tuple[str, ...]) -> None:
+    def require(markers) -> None:
+        """A marker is satisfied by any of its spellings.
+
+        ANVIL and BICKERN are the same machine at different times, and the logs before
+        2026-12-24 say the old name. Rewriting evidence to suit a later tool is not
+        something this project does, so the checker reads both.
+        """
         nonlocal ok
         for marker in markers:
-            hit = marker in text
-            print(f"  [{'PASS' if hit else 'FAIL'}] {marker!r}")
+            if isinstance(marker, (tuple, list)):
+                hit = any(alt in text for alt in marker)
+                shown = " or ".join(repr(alt) for alt in marker)
+            else:
+                hit = marker in text
+                shown = repr(marker)
+            print(f"  [{'PASS' if hit else 'FAIL'}] {shown}")
             ok = ok and hit
 
     def check_panic() -> None:
@@ -547,7 +618,7 @@ def check(path: str, require_lba: bool = False,
                 print("  [FAIL] verification must pass both before and after the "
                       "corruption test")
                 ok = False
-            expected = store_expectations()
+            expected = store_expectations(epoch=epoch)
             for label, pattern in (
                     ("rec0", r"store: rec0 fnv=0x([0-9a-fA-F]{8})"),
                     ("rec63", r"store: rec63 fnv=0x([0-9a-fA-F]{8})"),
@@ -585,16 +656,23 @@ def check(path: str, require_lba: bool = False,
                 # letting it pass quietly - a skipped check must be visible.
                 print("  [SKIP] sector0 not compared: the device is not "
                       "images/testdisk.img")
-            elif os.path.isfile(image):
-                with open(image, "rb") as handle:
-                    expected = fnv1a32(handle.read(512))
+            elif diskref is not None:
+                # Built from the epoch's own pattern, so a log written before the name
+                # changed is graded against the medium it actually read.
+                sector = diskref.build_sector(EPOCHS[epoch]["disk"])
+                expected = fnv1a32(sector)
                 got = int(match.group(1), 16)
                 same = got == expected
                 print(f"  [{'PASS' if same else 'FAIL'}] sector0 0x{got:08x} "
-                      f"(host expects 0x{expected:08x})")
+                      f"(host expects 0x{expected:08x} for {epoch})")
                 ok = ok and same
+                if os.path.isfile(image):
+                    with open(image, "rb") as handle:
+                        if handle.read(512) != sector:
+                            print("  [WARN] images/testdisk.img is not the medium this "
+                                  "epoch describes - it is stale or from another era")
             else:
-                print("  [WARN] testdisk.img missing - hash not cross-checked")
+                print("  [WARN] no medium model available - hash not cross-checked")
 
         if milestone >= 8:
             require(M8_MARKERS)
@@ -617,14 +695,12 @@ def check(path: str, require_lba: bool = False,
             if match_lba and no_device_hashes:
                 print("  [SKIP] lba 2048 not compared: the device is not "
                       "images/testdisk.img")
-            elif match_lba and os.path.isfile(image):
-                with open(image, "rb") as handle:
-                    handle.seek(LBA_MARKER * 512)
-                    expected_lba = fnv1a32(handle.read(512))
+            elif match_lba and diskref is not None:
+                expected_lba = fnv1a32(diskref.build_marker(EPOCHS[epoch]["marker"]))
                 got_lba = int(match_lba.group(1), 16)
                 same_lba = got_lba == expected_lba
                 print(f"  [{'PASS' if same_lba else 'FAIL'}] lba {LBA_MARKER}: "
-                      f"0x{got_lba:08x} (host expects 0x{expected_lba:08x})")
+                      f"0x{got_lba:08x} (host expects 0x{expected_lba:08x} for {epoch})")
                 ok = ok and same_lba
             else:
                 print("  [FAIL] no sector-2048 hash to check")
@@ -644,9 +720,10 @@ def check(path: str, require_lba: bool = False,
             if not match_ah:
                 print("  [FAIL] no AHCI sector-0 hash in the log")
                 ok = False
-            elif os.path.isfile(image_ah):
-                with open(image_ah, "rb") as handle:
-                    expected_ah = fnv1a32(handle.read(512))
+            elif diskref is not None:
+                # Same medium, different driver - and the medium is the epoch's, so an
+                # old log is graded against what the AHCI disk actually held then.
+                expected_ah = fnv1a32(diskref.build_sector(EPOCHS[epoch]["disk"]))
                 got_ah = int(match_ah.group(1), 16)
                 same_ah = got_ah == expected_ah
                 print(f"  [{'PASS' if same_ah else 'FAIL'}] ahci sector0 0x{got_ah:08x} "
@@ -724,7 +801,7 @@ def check(path: str, require_lba: bool = False,
                       f"sectors (host expects {real})")
                 ok = ok and same_cap
 
-        ok = check_records(text, store_expectations() if milestone >= 10 else None) and ok
+        ok = check_records(text, store_expectations(epoch=epoch) if milestone >= 10 else None) and ok
 
         # Invariant 14: a skipped check prints SKIP and is counted. Every storage
         # assertion is guarded by "if 'store: formatted' in text", so a log that

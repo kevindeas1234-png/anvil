@@ -22,18 +22,23 @@ MAGIC = b"AOS VIRTIO TEST SECTOR 0"
 LBA_MARKER = 2048                 # the "read an arbitrary sector" target
 
 
-def build_sector() -> bytes:
-    """512 deterministic bytes: a header, a counter, then a filler pattern."""
-    head = MAGIC.ljust(64, b"\x00")
+def build_sector(magic: bytes = MAGIC) -> bytes:
+    """512 deterministic bytes: a header, a counter, then a filler pattern.
+
+    `magic` is a parameter so a *historical* medium can be rebuilt exactly: the pattern
+    was branded before 2026-12-24, and a checker that wants to grade a log from then has
+    to be able to say what the medium held at the time. See verify.py's EPOCHS.
+    """
+    head = magic.ljust(64, b"\x00")
     counter = bytes(i & 0xFF for i in range(64))
     filler = hashlib.blake2b(head + counter).digest()
     block = head + counter + filler * ((SECTOR - 128 + len(filler) - 1) // len(filler))
     return block[:SECTOR]
 
 
-def build_marker() -> bytes:
+def build_marker(head_text: bytes = b"AOS LBA 2048 MARKER") -> bytes:
     """Sector 2048: a header plus a pattern, so a wrong LBA cannot pass."""
-    head = b"AOS LBA 2048 MARKER".ljust(64, b"\x00")
+    head = head_text.ljust(64, b"\x00")
     pattern = bytes((i * 13 + 7) & 0xFF for i in range(SECTOR - 64))
     return head + pattern
 

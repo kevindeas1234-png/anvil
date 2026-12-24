@@ -136,13 +136,19 @@ static u32 superblock_fnv(void)
  *
  * "AOS" is the project's own architectural term and is deliberately stable.
  */
-#define SB_MAGIC "AOSRS001"      /* AOS record store, format 001 */
+#define SB_MAGIC   "AOSRS001"    /* AOS record store, format 001 */
+#define SB_VERSION 1              /* the format's version field, not the project's */
+
+/* What a log should say about itself, so that a future reader - or a future rename -
+ * does not have to guess which format wrote it. Used by the boot.model record. */
+const char *store_fmt_id(void) { return SB_MAGIC; }
+u32 store_fmt_version(void) { return SB_VERSION; }
 
 static void superblock_build(u32 count)
 {
     memset(sb, 0, SECTOR);
     memcpy(sb, SB_MAGIC, 8);
-    put_u32(sb + 0x08, 1);                 /* version */
+    put_u32(sb + 0x08, SB_VERSION);
     put_u32(sb + 0x0C, REC_SECTORS);
     put_u32(sb + 0x10, DATA_START);
     put_u32(sb + 0x14, count);
