@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""anvil-tui - the console, on the machine's own screen.
+
+    runs on tty2, under systemd; press Ctrl+Alt+F2 at the node to see it
+    Ctrl+Alt+F1 goes back to the login prompt
+
+WHY A TEXT CONSOLE AND NOT THE WINDOWS ONE
+
+The desktop console is a tkinter window on the operator PC, and it needs X, a window manager
+and a hotkey daemon before it could ever appear on this machine's monitor - several hundred
+megabytes of packages over a slow line, plus a display server running permanently on a node
+whose whole point is that it does not have one.
+
+The machine already has something better: virtual terminals. `Ctrl+Alt+F2` is an F-key
+shortcut that exists in the kernel, needs nothing installed, and cannot fail to start. So
+this draws the same information as the PC console into tty2, and the "shortcut" is the one a
+person already knows.
+
+WHAT IT SHOWS, AND WHY IT IS THE SAME DATA
+
+It calls the same tools the PC console calls - anvil-services, anvil-health, anvil-ask --stat,
+anvil-queue - rather than reading files itself. One definition of "how are the disks", not two
+that can disagree. If a tool is missing or fails, the section says so; it never shows a blank
+where a failure belongs.
+
+KEYS: R refresh now, H drive detail, B back, Q back to tty1 (the login)
+"""
+
+import curses
+import os
+import subprocess
+import time
+
+REFRESH_SECONDS = 10
+
+
+def run(command, timeout=25):
+    """One tool, its output, or the reason it gave nothing."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        text = (result.stdout or "") + (result.stderr or "")
+        return text.strip() or "(no output - that is a finding, not a blank)"
+    except subprocess.TimeoutExpired:
+        return "(timed out after %d s)" % timeout
+    except FileNotFoundError:
+        return "(not installed: %s)" % command[0]
+    except Exception as exc:
+        return "(failed: %r)" % (exc,)
+
+
+def panel():
+    """The same questions the PC console asks, in the same order."""
+    lines = []
+    up = run(["uptime", "-p"], 10)
+    lines.append("up:       " + up)
+    model = run(["systemctl", "is-active", "llama-server"], 10)
+    lines.append("model:    " + ("running" if model == "active" else model))
+    lines.append("memory:   " + run(["anvil-ask", "--stat"], 20).replace("memory: ", ""))
+    lines.append("")
+    for line in run(["anvil-services", "--human"], 30).splitlines():
+        if line.strip():
+            lines.append("  " + line)
+    lines.append("")
+    space = run(["anvil-health", "space"], 30).splitlines()
+    for line in space:
+        if line.startswith("space ") or ("mount=/ " in line and "pct=" in line):
+            parts = dict(p.split("=", 1) for p in line.split() if "=" in p)
+            if parts.get("mount") == "/":
+                lines.append("disk:     / %s%% used, %s GB free of %s GB"
+                             % (parts.get("pct"), parts.get("free_gb"),
+                                parts.get("total_gb")))
+            elif line.startswith("space "):
+                lines.append("disks:    %s filesystem(s), %s warn, %s alert"
+                             % (parts.get("fs"), parts.get("warn"), parts.get("alert")))
+    net = run(["anvil-health", "net"], 30)
+    for line in net.splitlines():
+        if line.startswith("probe "):
+            parts = dict(p.split("=", 1) for p in line.split() if "=" in p)
+            lines.append("net:      gateway %s, internet %s, dns %s -> %s"
+                         % (parts.get("gateway"), parts.get("internet"),
+                            parts.get("dns"), parts.get("level")))
+    night = run(["anvil-queue", "--report"], 30).splitlines()
+    if night:
+        head = night[0] if night[0].startswith("#") else "(report present)"
+        outcomes = [l.strip() for l in night if l.startswith("- outcome:")]
+        lines.append("night:    " + head.lstrip("# ").strip())
+        if outcomes:
+            tidy = [o.replace("- outcome: ", "").replace("*", "").split(" (")[0].strip()
+                    for o in outcomes]
+            lines.append("          " + ", ".join(tidy))
+    else:
+        lines.append("night:    no report")
+    return lines
+
+
+def ask(screen, question):
+    """Ask the resident model, through the proxy both consoles share."""
+    height, width = screen.getmaxyx()
+    screen.addnstr(height - 1, 0, ("asking: " + question)[:width - 1].ljust(width - 1),
+                   width - 1, curses.A_REVERSE)
+    screen.addnstr(height - 2, 0, "waiting for the model (it can take a minute)...".ljust(
+        width - 1), width - 1)
+    screen.refresh()
+    try:
+        result = subprocess.run(["anvil-ask"],
+                                input=question + chr(10), capture_output=True,
+                                text=True, timeout=900)
+        answer = (result.stdout or "").strip() or "(no answer)"
+        extra = (result.stderr or "").strip()
+    except subprocess.TimeoutExpired:
+        answer, extra = "(timed out after 900 s)", ""
+    except Exception as exc:
+        answer, extra = "(failed: %r)" % (exc,), ""
+    lines = ["Q: " + question, ""] + answer.splitlines()
+    if extra:
+        lines += ["", extra]
+    return lines
+
+
+def prompt(screen):
+    """One line of input at the bottom. Esc cancels, Enter sends."""
+    height, width = screen.getmaxyx()
+    curses.echo()
+    curses.curs_set(1)
+    screen.addnstr(height - 1, 0, "ask> ".ljust(width - 1), width - 1, curses.A_REVERSE)
+    screen.refresh()
+    try:
+        text = screen.getstr(height - 1, 5, width - 8).decode("utf-8", "replace")
+    except Exception:
+        text = ""
+    finally:
+        curses.noecho()
+        curses.curs_set(0)
+    return text.strip()
+
+
+def draw(screen, lines, scroll=0,
+         footer="R refresh  A ask  H drive detail  B back  Q to tty1"):
+    screen.erase()
+    height, width = screen.getmaxyx()
+    title = "ANVIL console - node-0001 - %s" % time.strftime("%a %d %b %H:%M:%S")
+    screen.addnstr(0, 0, title.ljust(width - 1), width - 1, curses.A_REVERSE)
+    row = 2
+    for line in lines[scroll:]:
+        if row >= height - 2:
+            break
+        screen.addnstr(row, 1, line, width - 2)
+        row += 1
+    screen.addnstr(height - 1, 0, footer.ljust(width - 1), width - 1, curses.A_REVERSE)
+    screen.refresh()
+
+
+def main(screen):
+    curses.curs_set(0)
+    screen.timeout(1000)
+    lines, scroll = panel(), 0
+    last = time.time()
+    while True:
+        draw(screen, lines, scroll)
+        key = screen.getch()
+        if key in (ord("q"), ord("Q")):
+            # Back to tty1, not out of the program: systemd restarts a service that exits,
+            # so "quit" would have looked like a flicker and come straight back. The person
+            # wants the login prompt, which is one virtual terminal away.
+            os.system("chvt 1")
+            lines, scroll, last = panel(), 0, time.time()
+            continue
+        if key in (ord("r"), ord("R")):
+            lines, scroll, last = panel(), 0, time.time()
+        elif key in (ord("h"), ord("H")):
+            lines = run(["anvil-health", "report"], 120).splitlines()
+            scroll, last = 0, time.time()
+        elif key in (ord("a"), ord("A")):
+            question = prompt(screen)
+            if question:
+                lines = ask(screen, question)
+                scroll, last = 0, time.time()
+            else:
+                lines, scroll, last = panel(), 0, time.time()
+        elif key in (ord("b"), ord("B")):
+            lines, scroll, last = panel(), 0, time.time()
+        elif key == curses.KEY_DOWN:
+            scroll = min(scroll + 1, max(0, len(lines) - 1))
+        elif key == curses.KEY_UP:
+            scroll = max(0, scroll - 1)
+        elif time.time() - last > REFRESH_SECONDS:
+            lines, last = panel(), time.time()
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("TERM", "linux")
+    curses.wrapper(main)

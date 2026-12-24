@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""anvil-power - power the node off, and refuse when that would destroy work.
+
+  anvil-power status            what is running that a shutdown would kill
+  anvil-power off [--force]     power off, if nothing is in flight
+  anvil-power off --dry-run     do everything except the final poweroff
+
+WHY THIS IS NOT JUST `systemctl poweroff`
+
+A button that powers off a machine is a button that can destroy an hour of work with
+one click. On this node the work that matters is a download that has taken an hour, a
+benchmark mid-run, or the ANVIL test suite inside QEMU. None of those survive a
+shutdown, and none of them look like anything from the outside.
+
+So the tool checks first, names what it found, and refuses. `--force` exists because
+sometimes the machine has to go regardless - and when it does, the refusal is recorded
+along with the override, so that later there is a record of a shutdown that was known
+to be destructive rather than one that looked routine.
+
+Every attempt is appended to /srv/anvil-data/power/power.jsonl, whether it refused or
+went ahead.
+"""
+
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+POWER_DIR = "/srv/anvil-data/power"
+POWER_FILE = os.path.join(POWER_DIR, "power.jsonl")
+
+# What counts as work in flight. Matched against the full command line, so the
+# pattern has to be specific enough that it does not match this tool's own grep -
+# `pkill -f` matching its own command line is a mistake already in SYMPTOMS (row 55).
+# What counts as work in flight: an ACTIVITY, named by the tool doing it, not a
+# directory it happens to touch. The first version matched "/root/models/" and so
+# flagged the resident model server - which would have meant this machine could never
+# be shut down while its model was loaded, i.e. always. Every needle in an entry has
+# to appear in the command line for that entry to match.
+BUSY = [
+    ("a download in progress", ("curl", ".part")),
+    ("a download in progress", ("wget", ".part")),
+    ("a benchmark running", ("anvil-bench",)),
+    ("the ANVIL test suite running", ("qemu-system-x86_64",)),
+    ("a model request in flight", ("anvil-ask",)),
+]
+
+
+def processes():
+    """Every process with a readable command line, excluding this one."""
+    out = []
+    mine = os.getpid()
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid == mine:
+            continue
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as handle:
+                raw = handle.read()
+        except OSError:
+            continue
+        if not raw:
+            continue                      # kernel thread: no command line to speak of
+        argv = raw.rstrip(b"\x00").replace(b"\x00", b" ").decode("utf-8", "replace")
+        out.append((pid, argv))
+    return out
+
+
+def busy_work():
+    """[(pid, what it is, the command)] for anything a shutdown would destroy."""
+    found = []
+    for pid, argv in processes():
+        if "anvil-power" in argv:
+            continue                      # never count ourselves
+        for label, needles in BUSY:
+            if all(needle in argv for needle in needles):
+                found.append((pid, label, argv[:110]))
+                break
+    return found
+
+
+def record(entry):
+    os.makedirs(POWER_DIR, exist_ok=True)
+    with open(POWER_FILE, "a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def main(argv):
+    mode = argv[0] if argv else "status"
+    force = "--force" in argv
+    dry = "--dry-run" in argv
+
+    busy = busy_work()
+
+    if mode == "status":
+        if not busy:
+            print("power: nothing in flight that a shutdown would destroy")
+            return 0
+        print("power: %d thing(s) in flight" % len(busy))
+        for pid, label, cmd in busy:
+            print("  pid %-7d %-26s %s" % (pid, label, cmd))
+        return 1
+
+    if mode != "off":
+        print(__doc__)
+        return 2
+
+    if os.geteuid() != 0:
+        print("power: only root can power this machine off")
+        return 2
+
+    entry = {
+        "when": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "host": "node-0001",
+        "asked_by": os.environ.get("SSH_CONNECTION", "local console"),
+        "busy": [{"pid": p, "what": w, "cmd": c} for p, w, c in busy],
+        "forced": force,
+        "dry_run": dry,
+        "went_down": False,
+    }
+
+    if busy and not force:
+        entry["result"] = "refused"
+        record(entry)
+        print("power: REFUSED - a shutdown right now would destroy:")
+        for pid, label, cmd in busy:
+            print("  pid %-7d %-26s %s" % (pid, label, cmd))
+        print()
+        print("Wait for it to finish, or repeat with --force if the machine has to go")
+        print("regardless. This refusal has been recorded in %s" % POWER_FILE)
+        return 1
+
+    if busy and force:
+        print("power: %d thing(s) in flight, going ahead because --force was given" % len(busy))
+
+    print("power: syncing disks")
+    subprocess.run(["sync"])
+    if dry:
+        entry["result"] = "dry-run"
+        record(entry)
+        print("power: --dry-run, so the machine stays up. Everything before poweroff is done.")
+        return 0
+
+    entry["result"] = "powering off"
+    record(entry)
+    print("power: going down now - the connection will drop, which is expected")
+    sys.stdout.flush()
+    subprocess.run(["systemctl", "poweroff"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

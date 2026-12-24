@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""anvil-agent - who the resident agent is, and whether it is doing anything.
+
+    anvil-agent            one line: identity, and idle or working
+    anvil-agent --json     the same, for anything that wants fields
+
+WHY THIS IS NOT THE SAME QUESTION AS "WHICH MODEL"
+
+The model is what answers questions. The agent is who answers them on this machine, with
+what permissions, and it exists whether or not a model is loaded. Until now the console
+labelled the loaded model "agent:", which answers a different question than the one asked -
+"which agent is running" - and would be wrong the moment there were two of them.
+
+Identity comes from the identity card, which is the authoritative copy on the operator PC.
+The state comes from the process list: this agent runs as a task, not as a service, so
+"running" means a task is in progress right now and idle is the normal state.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+IDENTITY = "/etc/anvil/identity.json"
+CAPABILITIES = "/etc/anvil/capabilities.json"
+
+
+def card():
+    try:
+        with open(IDENTITY) as handle:
+            return json.load(handle)
+    except Exception:
+        return {}
+
+
+def granted():
+    try:
+        with open(CAPABILITIES) as handle:
+            return sorted(json.load(handle).get("granted", {}).keys())
+    except Exception:
+        return []
+
+
+def working():
+    """Is a task in progress? The agent is a script run per task, not a daemon."""
+    try:
+        out = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True,
+                             timeout=10).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        if "/home/striker/agent.py" in line and "grep" not in line:
+            return line.split()[0]
+    return None
+
+
+def main(argv):
+    agent = card().get("agent", {})
+    name = agent.get("name", "?")
+    uid = agent.get("uid", "?")
+    privileges = agent.get("privileges", "?")
+    pid = working()
+    state = "working (pid %s)" % pid if pid else "idle"
+    caps = granted()
+
+    if "--json" in argv:
+        print(json.dumps({"name": name, "uid": uid, "state": state, "pid": pid,
+                          "privileges": privileges, "granted": caps}, sort_keys=True))
+        return 0
+
+    print("agent name=%s uid=%s state=%s caps=%d" % (name, uid, state.replace(" ", "_"), len(caps)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""anvil-soak - run the ANVIL test again and again, and see whether it stays identical.
+
+    anvil-soak            one run: build, boot, verify, record
+    anvil-soak --summary  every run recorded, and whether they all agreed
+
+WHY REPEATING IS WORK HERE, AND NOT NOISE
+
+Most of the night shift's tasks would be noise if repeated: the drive does not change
+hourly, and asking the model the same question eight times produces eight paragraphs and
+one fact. But the ANVIL test is different, because the question it answers is *"does this
+kernel behave identically every time?"* - and that question can only be answered by running
+it more than once.
+
+A kernel that passes once has passed once. A kernel that passes eight times overnight, with
+every hash identical, is one nobody has to wonder about. And if one run differs at 03:12,
+that is a real finding that only a soak can produce - the same argument as
+`tools/flake_check.py`, repeated until morning.
+
+What is recorded per run: the result, the record-store hashes, the boot marker, and how
+long it took. Nothing else - a soak that writes essays defeats its own purpose.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+OS_DIR = "/home/striker/work/OS"
+AGENT = "striker"
+LOG_DIR = "/srv/anvil-data/soak"
+LOG_FILE = os.path.join(LOG_DIR, "runs.jsonl")
+KEY_LINES = ("store: rec0 fnv=", "store: ver63 fnv=", "store: superblock fnv=",
+             "store: region fnv=", "virtio: sector0 fnv=", "AOS TICK TEST COMPLETE")
+
+
+def record(entry):
+    os.makedirs(LOG_DIR, exist_ok=True)
+    with open(LOG_FILE, "a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def one_run():
+    label = "soak-" + time.strftime("%H%M%S")
+    started = time.time()
+    try:
+        result = subprocess.run(["runuser", "-u", AGENT, "--", "sh", "test.sh", label],
+                                cwd=OS_DIR, capture_output=True, text=True, timeout=1800)
+        output = (result.stdout or "") + (result.stderr or "")
+        code = result.returncode
+    except subprocess.TimeoutExpired:
+        output, code = "(timed out after 1800 s)", -1
+    except Exception as exc:
+        output, code = repr(exc), -1
+
+    verdict = "PASS" if "RESULT: PASS" in output else (
+        "FAIL" if "RESULT: FAIL" in output else "UNKNOWN")
+    hashes = {}
+    for line in output.splitlines():
+        for key in KEY_LINES:
+            if line.strip().startswith(key):
+                hashes[key.strip()] = line.strip().split("=", 1)[-1]
+    marker = re.search(r"^([LCS])$", output, re.M)
+    entry = {
+        "when": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "label": label,
+        "exit": code,
+        "verdict": verdict,
+        "boot_marker": marker.group(1) if marker else "?",
+        "hashes": hashes,
+        "seconds": round(time.time() - started, 1),
+        "tail": output.strip().splitlines()[-6:],
+    }
+    record(entry)
+    return entry
+
+
+def summary():
+    if not os.path.exists(LOG_FILE):
+        print("no soak runs recorded yet")
+        return 0
+    rows = [json.loads(line) for line in open(LOG_FILE) if line.strip()]
+    print("%d run(s)" % len(rows))
+    first = rows[0]
+    print("%-20s %-8s %-6s %5s  %s" % ("when", "verdict", "boot", "secs", "hashes (first run)"))
+    for row in rows:
+        print("%-20s %-8s %-6s %5s  %s" % (row["when"][:19], row["verdict"],
+                                           row["boot_marker"], row["seconds"],
+                                           "" if row is not first else
+                                           ", ".join("%s=%s" % (k.split()[1], v)
+                                                     for k, v in row["hashes"].items())[:40]))
+    differ = [row for row in rows if row["hashes"] != first["hashes"]]
+    bad = [row for row in rows if row["verdict"] != "PASS"]
+    print()
+    if not differ and not bad:
+        print("RESULT: %d run(s), every hash identical, every one passed" % len(rows))
+        return 0
+    if bad:
+        print("RESULT: %d run(s) did not pass:" % len(bad))
+        for row in bad:
+            print("  %s  %s" % (row["when"][:19], row["verdict"]))
+    if differ:
+        print("RESULT: %d run(s) produced different hashes than the first:" % len(differ))
+        for row in differ:
+            changed = {k: (first["hashes"].get(k), v) for k, v in row["hashes"].items()
+                       if first["hashes"].get(k) != v}
+            print("  %s  %s" % (row["when"][:19], changed))
+    return 1
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--summary", action="store_true")
+    args, _unknown = parser.parse_known_args(argv)
+    if args.summary:
+        return summary()
+    if os.geteuid() != 0:
+        print("run as root: the runuser call needs it")
+        return 2
+    entry = one_run()
+    print("%s in %s s (boot marker %s)" % (entry["verdict"], entry["seconds"],
+                                           entry["boot_marker"]))
+    for line in entry["tail"]:
+        print("  " + line[:100])
+    return 0 if entry["verdict"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

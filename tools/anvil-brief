@@ -130,6 +130,21 @@ def lines():
                    "are present, deliberately: on metal AHCI is the only driver that can "
                    "exist")
 
+    # --- where the machine is, and how it knows (Decision 30) --------------------
+    #
+    # Three tiers exist and only one of them is a statement: declared (a person wrote it in
+    # /etc/anvil/location), derived offline (timezone, addresses, gateway), and derived
+    # online (a geolocation service's opinion about an address - suburb level, wrong for a
+    # VPN). The brief carries the first two; the online lookup is deliberately not in the
+    # prompt, because a guess in a prompt becomes a fact in an answer.
+    where = run(["anvil-where", "--offline"], 30)
+    for line in where.splitlines():
+        if line.startswith(("[declared]", "[timezone]", "[gateway]", "[address]")):
+            out.append(line if line.startswith("[declared]") is False else line)
+    if "nothing - no place" in where:
+        out.append("[location] nothing has been DECLARED in /etc/anvil/location; any "
+                   "geography below is derived from the network, which is a guess")
+
     # --- security: what the machine's own alarm last said -------------------------
     #
     # Added 2026-12-24 because the owner asked the resident model for "details of the

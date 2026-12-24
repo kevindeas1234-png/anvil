@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""anvil-memory - the model server's memory, sitting in front of the model server.
+
+  listens on 127.0.0.1:8081, forwards to llama-server on 127.0.0.1:8080
+
+WHY A PROXY AND NOT A BETTER CLIENT
+
+`anvil-ask` kept the conversation record, and it worked - for anything that used
+`anvil-ask`. A question asked through the model's own web page never touched it, so the
+machine had no idea it had been asked. That is the wrong place to keep a memory: at one
+client, when there are several, and the one people actually use is not that client.
+
+This sits at the boundary every client must cross. Whatever asks - the console, the
+browser page, a phone, a future agent - the turn is recorded, and a client that arrives
+with no history is given one.
+
+TWO MODES, AND IT SAYS WHICH IT USED
+
+  stateless   one user message and nothing else (the console's Ask box, curl, a script).
+              History is injected: preamble, then the recent turns, then the question.
+  stateful    the client sent its own multi-turn history (the browser UI does this).
+
+              Its history is NOT injected - it would be given the same conversation
+              twice - but the turn is still recorded, so the machine's record stays
+              complete either way.
+
+/health, /props, /metrics and /v1/models are passed straight through and not recorded:
+they are not conversation, and recording them would bury the conversation in noise.
+
+THE HONEST LIMITATION
+
+Nothing here makes the model remember. It makes the *machine* remember, and hands the
+memory over on the way past. The window is bounded, and when turns fall out of it the
+system prompt says so, so the model can admit a gap instead of inventing one.
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, "/usr/local/lib/anvil")
+import memory  # noqa: E402  - the shared store, so there is one writer's worth of code
+
+# Two ports on purpose. 8080 is the address every client on this machine already
+# uses - the browser page through its tunnel, the lamps service reading /metrics, the
+# benchmark counting tokens - so putting the proxy there means NO client has to change,
+# and none can sit outside the memory because it was pointed at the model directly.
+# 8081 is kept for clients that want to name the memory explicitly. The model server
+# itself moved to 8082, behind this.
+LISTEN = (("127.0.0.1", 8080), ("127.0.0.1", 8081))
+UPSTREAM = "http://127.0.0.1:8082"
+LOG = "/srv/anvil-data/conversations/proxy.log"
+CHAT_PATHS = ("/v1/chat/completions", "/chat/completions")
+
+
+def note(line):
+    """A line about what the proxy did, next to the record it belongs to."""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as handle:
+            handle.write("%s  %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), line))
+    except Exception:
+        pass
+
+
+def passthrough(handler, method):
+    """Forward unchanged: not a conversation, nothing to record."""
+    length = int(handler.headers.get("Content-Length") or 0)
+    body = handler.rfile.read(length) if length else None
+    request = urllib.request.Request(UPSTREAM + handler.path, data=body, method=method)
+    for key in ("Content-Type", "Accept", "Authorization"):
+        if handler.headers.get(key):
+            request.add_header(key, handler.headers[key])
+    try:
+        with urllib.request.urlopen(request, timeout=600) as response:
+            payload = response.read()
+            handler.send_response(response.status)
+            for key, value in response.headers.items():
+                if key.lower() not in ("transfer-encoding", "connection", "content-length"):
+                    handler.send_header(key, value)
+            handler.send_header("Content-Length", str(len(payload)))
+            handler.end_headers()
+            handler.wfile.write(payload)
+    except urllib.error.HTTPError as exc:
+        payload = exc.read()
+        handler.send_response(exc.code)
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.end_headers()
+        handler.wfile.write(payload)
+    except Exception as exc:
+        handler.send_error(502, "upstream failed: %r" % (exc,))
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_args):
+        pass                                  # the proxy keeps its own log
+
+    # ---------------------------------------------------------------- GET
+    def do_GET(self):
+        passthrough(self, "GET")
+
+    # --------------------------------------------------------------- POST
+    def do_POST(self):
+        if not any(self.path.startswith(p) for p in CHAT_PATHS):
+            return passthrough(self, "POST")
+
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return passthrough(self, "POST")
+
+        messages = payload.get("messages") or []
+        conversation = [m for m in messages if m.get("role") != "system"]
+        question = next((m.get("content", "") for m in reversed(conversation)
+                         if m.get("role") == "user"), "")
+        # Inject ONLY into a bare question: one user message, no history and no
+        # system prompt of its own. A client that brought a system prompt knows what
+        # it is doing - the agent on this machine sends its instructions that way -
+        # and putting a chat preamble in front of it would both talk over it and put
+        # a second system message mid-conversation, which the chat template rejects.
+        has_own_system = any(m.get("role") == "system" for m in messages)
+        stateful = len(conversation) > 1 or has_own_system
+
+        if not stateful:
+            # A client with no history of its own gets ours. This is the whole point.
+            system, kept, dropped = memory.system_prompt()
+            payload["messages"] = ([{"role": "system", "content": system}]
+                                   + memory.history_messages(kept) + messages)
+            mode = "stateless: injected %d turn(s)%s" % (
+                len(kept), (", %d older not in the window" % dropped) if dropped else "")
+        else:
+            why = "its own system prompt" if has_own_system else "%d turns" % len(conversation)
+            mode = "stateful: client sent %s, history not injected" % why
+
+        stream = bool(payload.get("stream"))
+        data = json.dumps(payload).encode()
+        request = urllib.request.Request(UPSTREAM + self.path, data=data, method="POST")
+        request.add_header("Content-Type", "application/json")
+        if self.headers.get("Accept"):
+            request.add_header("Accept", self.headers["Accept"])
+
+        started = time.time()
+        try:
+            response = urllib.request.urlopen(request, timeout=1800)
+        except urllib.error.HTTPError as exc:
+            body = exc.read()
+            note("%s  upstream HTTP %d: %s" % (mode, exc.code, body[:200]))
+            self.send_response(exc.code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        except Exception as exc:
+            note("%s  upstream failed: %r" % (mode, exc))
+            self.send_error(502, "upstream failed: %r" % (exc,))
+            return
+
+        answer = ""
+        if stream:
+            # Copy the stream through untouched while collecting the deltas, so the
+            # client sees exactly what it would have seen and the record still gets
+            # the answer.
+            self.send_response(response.status)
+            for key, value in response.headers.items():
+                if key.lower() not in ("transfer-encoding", "connection", "content-length"):
+                    self.send_header(key, value)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for line in response:
+                try:
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
+                    self.wfile.flush()
+                except Exception:
+                    break
+                text = line.decode("utf-8", "replace").strip()
+                if text.startswith("data: ") and text[6:] != "[DONE]":
+                    try:
+                        chunk = json.loads(text[6:])
+                        delta = chunk["choices"][0].get("delta", {})
+                        answer += delta.get("content") or ""
+                    except Exception:
+                        pass
+            try:
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+            except Exception:
+                pass
+        else:
+            body = response.read()
+            try:
+                message = json.loads(body)["choices"][0]["message"]
+                answer = (message.get("content") or "").strip()
+            except Exception:
+                answer = ""
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.headers.get("Content-Type",
+                                                                  "application/json"))
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elapsed = time.time() - started
+        with memory.Lock():
+            memory.append([{"role": "user", "text": question, "via": "proxy"},
+                           {"role": "assistant", "text": answer or "(no content)",
+                            "via": "proxy", "plain": not stream}])
+        note("%s | %.1fs | %d in, %d out chars | %s"
+             % (mode, elapsed, len(question), len(answer), self.path))
+
+
+def main():
+    import threading
+    servers = []
+    for address in LISTEN:
+        try:
+            server = ThreadingHTTPServer(address, Handler)
+        except OSError as exc:
+            # Degrade, do not die. The first version raised out of main() when 8080 was
+            # already taken, so the whole service went into a restart loop and the
+            # machine lost its memory entirely - a partial proxy is worth more than a
+            # service that is down because one of its two doors was blocked.
+            note("could not listen on %s:%d (%r) - continuing" % (address[0], address[1], exc))
+            continue
+        servers.append(server)
+        note("proxy listening on %s:%d -> %s" % (address[0], address[1], UPSTREAM))
+    if not servers:
+        note("no port could be bound - giving up so systemd restarts us")
+        return 1
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for server in servers:
+            server.server_close()
+
+
+if __name__ == "__main__":
+    main()

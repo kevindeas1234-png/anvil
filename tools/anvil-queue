@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""anvil-queue - the agent's night shift: a list of tasks, run and reported.
+
+    anvil-queue                run every task in /etc/anvil/overnight.txt, then write a report
+    anvil-queue --list         what is queued, change nothing
+    anvil-queue --report       the last morning report
+    anvil-queue --task 2       run one task, for testing the queue itself
+
+WHY
+
+An agent left running with nothing to do is an agent doing nothing expensively, and a
+person cannot tell the difference between "idle" and "broken" from the outside. A queue
+makes the difference visible: each task runs, each result is recorded, and the morning
+report says what was attempted, what came back, and what the agent asked for and did not get.
+
+WHAT A TASK IS, AND WHAT IT IS NOT
+
+A task is one sentence handed to `agent.py`, which has twelve tools and a capability fence.
+It can read files, run the ANVIL test, audit its own trail, read drive health and write a
+lesson. It cannot install anything, change a rule, or widen its own permissions: those go
+through `request`, which records the request for a human to answer in the morning.
+
+So the queue is deliberately made of **reading and checking** tasks. The machine's outputs
+are proposals and records, never changes to itself, and every program it runs is in the
+kernel's log whether or not this queue wrote anything down.
+
+Each task is time-boxed. A task that hangs is killed and recorded as timed out, because a
+night shift that silently stops at 02:00 is worse than one that reports a failure.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+
+QUEUE_FILE = "/etc/anvil/overnight.txt"
+RESULT_DIR = "/srv/anvil-data/queue"
+RESULT_FILE = os.path.join(RESULT_DIR, "runs.jsonl")
+REPORT_FILE = os.path.join(RESULT_DIR, "MORNING.md")
+AGENT = "/home/striker/agent.py"
+AGENT_USER = "striker"
+TASK_TIMEOUT = 900          # 15 minutes per task; the model is slow, not infinite
+
+
+def tasks():
+    """The queue: one task per line, # starts a comment, blank lines ignored."""
+    out = []
+    try:
+        with open(QUEUE_FILE) as handle:
+            for line in handle:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    out.append(line)
+    except OSError:
+        return []
+    return out
+
+
+def run_one(number, task):
+    """Run one task as the agent, bounded, and return the record."""
+    started = time.time()
+    entry = {"when": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+             "task_no": number, "task": task}
+    try:
+        result = subprocess.run(["runuser", "-u", AGENT_USER, "--", "python3", AGENT, task],
+                                capture_output=True, text=True, timeout=TASK_TIMEOUT)
+        entry["exit"] = result.returncode
+        entry["output"] = ((result.stdout or "") + (result.stderr or ""))[-4000:]
+        entry["outcome"] = "ran"
+    except subprocess.TimeoutExpired:
+        entry["exit"] = -1
+        entry["output"] = ""
+        entry["outcome"] = "timed out after %d s" % TASK_TIMEOUT
+    except Exception as exc:
+        entry["exit"] = -1
+        entry["output"] = repr(exc)
+        entry["outcome"] = "could not start"
+    entry["seconds"] = round(time.time() - started, 1)
+    return entry
+
+
+def record(entry):
+    os.makedirs(RESULT_DIR, exist_ok=True)
+    with open(RESULT_FILE, "a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def write_report(entries):
+    """One page for the morning: what was asked, what came back, what it wants."""
+    lines = ["# The agent's night shift — %s" % time.strftime("%Y-%m-%d %H:%M"),
+             "",
+             "%d task(s) from `%s`. Every program the agent ran is in the kernel's record"
+             % (len(entries), QUEUE_FILE),
+             "whatever this file says, and every tool use was checked against its capability",
+             "fence before it ran (`/home/striker/work/capabilities.log`).",
+             ""]
+    for entry in entries:
+        lines += ["## %d. %s" % (entry["task_no"], entry["task"][:150]),
+                  "",
+                  "- outcome: **%s**  (%s s, exit %s)"
+                  % (entry["outcome"], entry["seconds"], entry["exit"]),
+                  "",
+                  "```"]
+        body = (entry.get("output") or "(no output)").strip().splitlines()
+        lines += ["  " + line for line in body[-40:]]
+        lines += ["```", ""]
+    wanted = []
+    try:
+        with open("/home/striker/work/capabilities.log") as handle:
+            for line in handle:
+                if "request" in line or "refused" in line:
+                    wanted.append(line.rstrip())
+    except OSError:
+        pass
+    if wanted:
+        lines += ["## What it asked for", "", "```"] + wanted[-10:] + ["```", ""]
+    else:
+        lines += ["## What it asked for", "",
+                  "Nothing new — no capability requests in `capabilities.log`.", ""]
+    with open(REPORT_FILE, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return REPORT_FILE
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--task", type=int)
+    args, _unknown = parser.parse_known_args(argv)
+
+    if args.report:
+        try:
+            print(open(REPORT_FILE).read())
+        except OSError:
+            print("no report yet — run: anvil-queue")
+        return 0
+
+    queued = tasks()
+    if args.list or not queued:
+        if not queued:
+            print("the queue is empty or %s is missing — that is a finding, not a blank"
+                  % QUEUE_FILE)
+            return 1
+        for number, task in enumerate(queued, 1):
+            print("%d. %s" % (number, task))
+        return 0
+
+    if os.geteuid() != 0:
+        print("only root can run the queue (it runs the agent through runuser)")
+        return 2
+
+    if args.task:
+        if not 1 <= args.task <= len(queued):
+            print("there are %d tasks" % len(queued))
+            return 2
+        entry = run_one(args.task, queued[args.task - 1])
+        record(entry)
+        print("%s: %s (%s s)\n%s" % (entry["outcome"], entry["task"][:80],
+                                     entry["seconds"], entry["output"][-1500:]))
+        return 0
+
+    entries = []
+    for number, task in enumerate(queued, 1):
+        print("[%d/%d] %s" % (number, len(queued), task[:100]))
+        sys.stdout.flush()
+        entry = run_one(number, task)
+        record(entry)
+        entries.append(entry)
+        print("      %s in %s s" % (entry["outcome"], entry["seconds"]))
+        sys.stdout.flush()
+    print("\nmorning report: %s" % write_report(entries))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

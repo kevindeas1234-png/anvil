@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""anvil-where - where this machine is, and how it knows.
+
+    anvil-where              everything it can get (offline, then online if reachable)
+    anvil-where --offline    nothing that touches the network
+    anvil-where --brief      one line, for anvil-brief
+
+THREE TIERS, AND THE DIFFERENCE MATTERS
+
+  1. DECLARED  what a person wrote down in /etc/anvil/location. The only tier that is a
+               statement about the machine. If it is absent, the machine says so instead of
+               dressing a guess up as a fact.
+  2. DERIVED, OFFLINE  timezone, hostname, its addresses, its gateway. Cheap, exact about
+               the network it is on, and says nothing about geography beyond the timezone
+               the install was given.
+  3. DERIVED, ONLINE   the public address, and what a geolocation service thinks of it.
+               THIS IS A GUESS ABOUT AN ADDRESS, NOT A POSITION: it is usually the ISP's
+               subscriber area (suburb level at best), it is wrong for VPNs and CGNAT, and
+               it can be another city entirely. It is reported with its source and its
+               limits, never as "where I am".
+
+There is no GPS on this machine and no geoclue: a desktop board has no idea where it is
+except by being told or by asking the network what it looks like. A machine that says
+"Brisbane" because an API said so should also say that the API said so (Decision 30).
+
+Exit codes: 0 something was determined, 1 nothing at all, 2 bad argument.
+"""
+
+import os
+import subprocess
+import sys
+
+DECLARED = "/etc/anvil/location"
+TIMEOUT = 8
+
+
+def run(cmd, timeout=10):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (p.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def declared():
+    """What a person said. Absent means absent - not 'unknown place marker'."""
+    if not os.path.exists(DECLARED):
+        return None
+    fields = {}
+    try:
+        with open(DECLARED) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                fields[key.strip()] = value.strip()
+    except OSError:
+        return None
+    return fields
+
+
+def offline():
+    facts = []
+    # This was written as `A or B if C else D`, which Python reads as `(A or B) if C else D`
+    # - so with no /etc/timezone the whole thing became "" and the timezone line vanished
+    # from the output without an error. Two reads, in order, and no cleverness.
+    tz = run(["timedatectl", "show", "-p", "Timezone", "--value"])
+    if not tz and os.path.exists("/etc/timezone"):
+        try:
+            with open("/etc/timezone") as handle:
+                tz = handle.read().strip()
+        except OSError:
+            tz = ""
+    if tz:
+        facts.append("[timezone] %s - set when the machine was installed, so it is a "
+                     "statement a person made, not a measurement" % tz)
+    host = run(["hostname"])
+    if host:
+        facts.append("[hostname] %s" % host)
+    addresses = run(["hostname", "-I"]).split()
+    if addresses:
+        facts.append("[address] %s" % " ".join(addresses))
+    route = [l for l in run(["ip", "route"]).splitlines() if l.startswith("default")]
+    if route:
+        facts.append("[gateway] %s" % route[0])
+    wifi = run(["iw", "dev"])
+    if wifi:
+        carriers = run(["sh", "-c", "for d in /sys/class/net/*/carrier; do "
+                                    "echo $(basename $(dirname $d))=$(cat $d 2>/dev/null); done"])
+        facts.append("[interfaces] %s" % " ".join(carriers.split()))
+    return facts
+
+
+def online():
+    facts = []
+    public = run(["curl", "-s", "--max-time", str(TIMEOUT), "https://ifconfig.me"], TIMEOUT + 2)
+    if not public:
+        facts.append("[online] no answer - either there is no route out, or curl is missing")
+        return facts
+    facts.append("[public address] %s" % public)
+    api = run(["curl", "-s", "--max-time", str(TIMEOUT),
+               "http://ip-api.com/line/?fields=status,country,regionName,city,timezone,isp"],
+              TIMEOUT + 2)
+    lines = [l.strip() for l in api.splitlines() if l.strip()]
+    if lines and lines[0] == "success" and len(lines) >= 6:
+        country, region, city, tz, isp = lines[1:6]
+        facts.append("[geolocation] %s, %s, %s (timezone %s, %s) - this is a service's "
+                     "opinion about an address, not a position: usually the ISP's subscriber "
+                     "area, wrong for a VPN, and wrong for CGNAT" % (city, region, country, tz, isp))
+    else:
+        facts.append("[geolocation] the lookup did not answer: %s" % (api[:120] or "nothing"))
+    return facts
+
+
+def main(argv):
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return 0
+
+    say = declared()
+    if say and say.get("place"):
+        print("[declared] %s%s" % (say["place"],
+                                   (" - declared by %s" % say["declared_by"])
+                                   if say.get("declared_by") else ""))
+    else:
+        print("[declared] nothing - no place has been written down in %s. Everything below "
+              "is derived, and says so" % DECLARED)
+
+    facts = offline()
+    if "--brief" in argv:
+        tz = next((f for f in facts if f.startswith("[timezone]")), "[timezone] unknown")
+        print("[location] %s; network-derived geography is a guess and is only looked up on "
+              "demand (anvil-where)" % tz)
+        return 0
+
+    for line in facts:
+        print(line)
+
+    if "--offline" not in argv:
+        for line in online():
+            print(line)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

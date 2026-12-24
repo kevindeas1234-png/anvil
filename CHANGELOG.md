@@ -18,6 +18,36 @@ matters, so it is written down rather than assumed:
   `AOSRS002` inside 1.1 if a disk's layout has to change. The first is a headline; the second is a
   compatibility statement. Conflating them is what cost this project a disk format for ten minutes.
 
+## [Unreleased]
+
+Everything after the 1.0 cut, same day. Listed because a release that quietly grows is not a release.
+
+- **The console can reach the agent's tools.** `Ask` answers from facts (~3 s, no hands); **Ask the
+  agent** runs STRIKER as uid 1001 with its capability gate, so a question that needs a lookup can be
+  answered by looking. The agent already had eight capabilities; the console had only ever asked a bare
+  model. (SYMPTOMS 96.)
+- **The model answers from facts or refuses.** `anvil-ask` sent the bare question and nothing else, so
+  "details of the intruder alert" had no answer in its context. It now carries `anvil-brief` - which
+  gained a **security section** (alert raised or not, the last ALERT line, lamp state, failsafe armed)
+  and a **location section** - with rules against inventing, and the current-state lines repeated
+  immediately before the question. (SYMPTOMS 93.)
+- **One definition for every path shared between tools** - `tools/paths.env`, installed as
+  `/etc/anvil/paths.env`. A rename had moved one such path inside a single tool and the security alarm
+  went silent. (SYMPTOMS 90.)
+- **The screen sleeps by decision and an alert wakes it.** DPMS policy set explicitly in
+  `anvil-console-x.service` (burn-in on a static panel is real); `anvil-lamps` calls `xset dpms force on`
+  when the state is alert or security. (SYMPTOMS 87.)
+- **Listening sockets are baselined with their owner** (`0.0.0.0:8090 anvil-web`), so a new service reads
+  as a service instead of an intruder. (SYMPTOMS 92.)
+- **Logs are graded against the era that wrote them** - `EPOCHS`, and `evt id=boot.model` in every log, so
+  a future rename cannot make 90 old logs unverifiable. (SYMPTOMS 88.)
+- **`tools/anvil-where`**: where the machine is, in three labelled tiers - declared, derived offline,
+  derived online - with the online guess deliberately kept out of the model's prompt.
+- **`tools/installed-check.py`**: compares the tools that *run* on the node with the tree, which nothing
+  did before - three stale copies caused three incidents in one day. (SYMPTOMS 95.)
+- **`anvil-failsafe`, `anvil-brief` and `anvil-watch` are in the repository**; they existed only on the
+  machine, and `source-check` had been skipping every extension-less tool. (SYMPTOMS 91.)
+
 ## [1.0] - 2026-12-24
 
 First release with a version on it, and the release that makes the machine usable by a person: it

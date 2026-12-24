@@ -3,24 +3,62 @@
   "granted_by": "kevin",
   "granted_at": "2026-12-23",
   "granted": {
-    "read_workspace":        {"at": "2026-12-22", "note": "read files under /home/striker/work only"},
-    "run_test":              {"at": "2026-12-22", "note": "build BICKIRON and boot it in QEMU; snapshot mode, nothing outside its own tree"},
-    "self_audit":            {"at": "2026-12-22", "note": "read its own uid 1001 exec records from the kernel audit log"},
-    "inspect_hardware":      {"at": "2026-12-22", "note": "read-only: cpu, board, pci, disks, network, services"},
-    "read_health":           {"at": "2026-12-22", "note": "drive health report, by serial and role"},
-    "speak":                 {"at": "2026-12-23", "note": "one short sentence on the machine's own speakers"},
-    "fetch_allowlisted":     {"at": "2026-12-23", "note": "https only, hosts in /etc/anvil/fetch-allow.txt, every fetch logged with content"},
-    "read_lessons":          {"at": "2026-12-23", "note": "its own hash-chained lessons store"},
-    "write_lessons":         {"at": "2026-12-23", "note": "append-only; a lesson cannot be edited or deleted after the fact"}
+    "read_workspace": {
+      "at": "2026-12-22",
+      "note": "read files under /home/striker/work only"
+    },
+    "run_test": {
+      "at": "2026-12-22",
+      "note": "build ANVIL and boot it in QEMU; snapshot mode, nothing outside its own tree"
+    },
+    "self_audit": {
+      "at": "2026-12-22",
+      "note": "read its own uid 1001 exec records from the kernel audit log"
+    },
+    "inspect_hardware": {
+      "at": "2026-12-22",
+      "note": "read-only: cpu, board, pci, disks, network, services"
+    },
+    "read_health": {
+      "at": "2026-12-22",
+      "note": "drive health report, by serial and role"
+    },
+    "speak": {
+      "at": "2026-12-23",
+      "note": "one short sentence on the machine's own speakers"
+    },
+    "fetch_allowlisted": {
+      "at": "2026-12-23",
+      "note": "https only, hosts in /etc/anvil/fetch-allow.txt, every fetch logged with content"
+    },
+    "read_lessons": {
+      "at": "2026-12-23",
+      "note": "its own hash-chained lessons store"
+    },
+    "write_lessons": {
+      "at": "2026-12-23",
+      "note": "append-only; a lesson cannot be edited or deleted after the fact"
+    },
+    "request_capability": {
+      "at": "2026-12-23",
+      "note": "may ASK for capabilities; cannot grant them"
+    },
+    "control_lamps": {
+      "at": "2026-12-23",
+      "note": "granted for the lamps experiment, 23 Dec",
+      "granted_by": "root"
+    }
   },
   "withheld": {
     "write_outside_workspace": "the workspace is the fence; nothing of the host filesystem is writable",
-    "sudo":                    "no privilege escalation of any kind",
-    "disk_write":              "only the kernel writes disks, and only to the serial its image was built for",
-    "reboot":                  "power state is a human decision",
-    "flash_image":             "making or writing a boot stick is a human action, with its own hash checks",
-    "unattended_metal_boot":   "booting the AOS on its own hardware must always be a deliberate human choice",
-    "network_egress_unlogged": "any capability that reaches the network must log what it read"
+    "sudo": "no privilege escalation of any kind",
+    "disk_write": "only the kernel writes disks, and only to the serial its image was built for",
+    "reboot": "power state is a human decision",
+    "flash_image": "making or writing a boot stick is a human action, with its own hash checks",
+    "unattended_metal_boot": "booting the AOS on its own hardware must always be a deliberate human choice",
+    "network_egress_unlogged": "any capability that reaches the network must log what it read",
+    "write_repo": "not yet: repo writes stay a human action until M29 lands",
+    "reboot_node": "rebooting the node is a human decision, deliberately"
   },
   "how_to_change": "Edit this file as root. Granting or withholding takes effect on the next tool call. Every grant and every refusal is appended to /home/striker/work/capabilities.log, so the file and the log together say what this machine was allowed to do and what it actually did."
 }

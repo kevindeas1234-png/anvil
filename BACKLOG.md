@@ -107,6 +107,11 @@ and store without overlap.
 A grant table the kernel owns: capability plus bound, checked per request, refusals recorded.
 **Pass:** a plugin granted only console.write is refused storage.write, and the refusal appears as an
 event.
+**Partly there, and honestly stated:** the *policy* exists and is enforced for the resident agent -
+`/etc/anvil/capabilities.json` (grants, and a withheld list of `sudo`, `disk_write`, `reboot`,
+`unattended_metal_boot`, `network_egress_unlogged`), with every grant and refusal appended to
+`capabilities.log` (78 entries as of 2026-12-24). What is **not** done is the pass condition itself: it
+needs a *plugin* going through the kernel, which is blocked on M34. The agent is not a plugin.
 **Spec:** `INTERFACE.md` (the contract), `CAPABILITY.md` (the measurement).
 
 ### [ ] M31 - read-only FAT32, so BICKIRON reads its own stick
@@ -117,9 +122,13 @@ contains runs. A missing or corrupt file fails loudly rather than jumping into g
 **Why before M30:** BIOS reads already work (`AH=42h` returns 0), so FAT32 read needs no new driver, and it
 delivers the plugin-on-the-stick objective sooner than AHCI does.
 
-### [ ] M30 - AHCI, polled
+### [x] M30 - AHCI, polled
 Native SATA read/write with no interrupts. Retires the BIOS write path and gives BICKIRON real storage.
 **Pass:** write a record to a SATA disk, read it back, hashes match; `store_selftest` runs on metal.
+**Done:** commit `3fd7303` - "BICKIRON persists on metal: 64 records, verified after a power cycle", and
+the emulator path is graded on every run (`ahci: controller at`, `block: ahci, serial QM00005`).
+*This row read `[ ]` until 2026-12-24, four days after it shipped - the backlog was not being kept in
+step with the commits. Found by auditing the records against git rather than reading them.*
 **Why first among drivers:** it removes the `AH=43h` blocker instead of working around it.
 
 ## io_bench

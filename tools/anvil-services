@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""anvil-services - are the machine's own recorders still running?
+
+    anvil-services          one record per unit, for anything that reads them
+    anvil-services --human  the same, in a sentence
+
+WHY THIS EXISTS
+
+Every other check on this machine answers "is the thing working?". This one answers
+"is the thing that records still recording?" - which is a different question, and the
+one nobody asks until the history is empty and there is no way to tell whether that
+means nothing happened or the recorder died.
+
+The failure this is for: if anvil-memory stops, chat still works. The model answers on
+8082, the page looks normal, and nothing is written down. A recorder that fails quietly
+is worse than one that fails loudly, so its state goes where a person already looks.
+
+Each unit is reported with its state and, for a timer, how long since it last fired and
+how long is too long. The thresholds live here, next to the units, so the panel that
+reads this does not carry a second copy of them.
+"""
+
+import os
+import subprocess
+import sys
+import time
+
+# (kind, unit, expected state or None, expected interval minutes, warn after minutes)
+UNITS = [
+    ("service", "anvil-memory.service", "active", None, None),
+    ("service", "anvil-lamps.service", "active", None, None),
+    ("service", "llama-server.service", "active", None, None),
+    ("timer", "anvil-watch.timer", None, 2, 10),
+    ("timer", "anvil-health.timer", None, 60, 90),
+    ("timer", "anvil-nightly.timer", None, 1440, 1560),
+]
+
+
+def show(unit, prop):
+    try:
+        out = subprocess.run(["systemctl", "show", unit, "-p", prop, "--value"],
+                             capture_output=True, text=True, timeout=15).stdout.strip()
+        return out or "-"
+    except Exception:
+        return "-"
+
+
+def age_minutes(timestamp):
+    """Minutes since a systemd timestamp, or None if there is no timestamp."""
+    if not timestamp or timestamp in ("-", "n/a"):
+        return None
+    try:
+        # e.g. Wed 2026-12-23 20:01:37 AEST
+        when = time.mktime(time.strptime(" ".join(timestamp.split()[1:3]), "%Y-%m-%d %H:%M:%S"))
+        return max(0, int((time.time() - when) / 60))
+    except Exception:
+        return None
+
+
+def rows():
+    for kind, unit, expect, expect_min, warn_min in UNITS:
+        name = unit.replace(".service", "").replace(".timer", "")
+        if kind == "service":
+            state = show(unit, "ActiveState")
+            since = age_minutes(show(unit, "ExecMainStartTimestamp"))
+            yield {"kind": "service", "name": name, "state": state,
+                   "expect": expect, "up_min": since}
+        else:
+            last = show(unit, "LastTriggerUSec")
+            age = age_minutes(last)
+            yield {"kind": "timer", "name": name, "age_min": age,
+                   "expect_min": expect_min, "warn_min": warn_min}
+
+
+def verdict(row):
+    """ok / warn, and why. Absence of a timestamp is a warning, not a blank."""
+    if row["kind"] == "service":
+        if row["state"] != row["expect"]:
+            # A stopped recorder is not a warning, it is the failure this tool exists to
+            # show: nothing is being written down. Red, and named.
+            return "alert", "expected %s" % row["expect"]
+        return "ok", ""
+    if row["age_min"] is None:
+        return "warn", "has never run"
+    if row["warn_min"] and row["age_min"] > row["warn_min"]:
+        return "warn", "last ran %d min ago, expected every %d" % (
+            row["age_min"], row["expect_min"])
+    return "ok", ""
+
+
+def main(argv):
+    human = "--human" in argv
+    lines = []
+    for row in rows():
+        state, why = verdict(row)
+        if human:
+            if row["kind"] == "service":
+                lines.append("%-12s %-8s %s" % (row["name"], row["state"],
+                                                ("(%s)" % why) if why else ""))
+            else:
+                lines.append("%-12s %s" % (row["name"],
+                                           ("never run" if row["age_min"] is None
+                                            else "last %d min ago" % row["age_min"])))
+            continue
+        if row["kind"] == "service":
+            print("service name=%s state=%s expect=%s up_min=%s level=%s%s"
+                  % (row["name"], row["state"], row["expect"], row["up_min"], state,
+                     (" note=" + why.replace(" ", "_")) if why else ""))
+        else:
+            print("timer name=%s age_min=%s expect_min=%s warn_min=%s level=%s%s"
+                  % (row["name"], "-" if row["age_min"] is None else row["age_min"],
+                     row["expect_min"], row["warn_min"], state,
+                     (" note=" + why.replace(" ", "_")) if why else ""))
+    if human:
+        print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
