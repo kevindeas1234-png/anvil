@@ -1,132 +1,187 @@
 #!/usr/bin/env python3
-"""anvil-ask - ask the resident model, from a prompt on stdin.
+"""anvil-ask - ask the resident model, through the proxy that remembers.
 
-    echo "what is your state?" | anvil-ask
-    echo "report the drive health" | anvil-ask --speak
+    echo "what were you doing?" | anvil-ask
+    echo "..." | anvil-ask --speak
+    echo "..." | anvil-ask --think          # let it reason, for a hard question
 
-Lives on the node, called over SSH by the desktop console. The prompt arrives on
-stdin so no quoting has to survive two shells - which is how the first version of
-the audit pull lost its marker string.
+    anvil-ask --history [N]     the last N turns, as recorded
+    anvil-ask --stat            how much memory there is, and when it last spoke
+    anvil-ask --verify          is the chain intact?
+    anvil-ask --new             start a new session (the record is kept)
+
+This tool used to hold the memory itself, and that was the bug: it covered the console
+and nothing else, so a question asked through the model's own web page left no trace on
+the machine at all. The memory now lives in `/usr/local/bin/anvil-memory`, a proxy in
+front of the model server, and this is a client of it like any other.
+
+What that costs: anvil-ask no longer sends its own history, because the proxy would
+otherwise be given the same conversation twice - measured, not assumed: during the
+changeover the old client and the new proxy both recorded the same turn, and the whole
+13-turn conversation arrived twice. It sends one message; the proxy decides what the
+model sees and records the result.
+
+What it buys: whatever window the question came from, the machine remembers it.
 """
 
+import argparse
 import json
+import os
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
-ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
+PROXY = os.environ.get("ANVIL_PROXY", "http://127.0.0.1:8081")
+ENDPOINT = PROXY + "/v1/chat/completions"
+MODEL = "anvil-node"
 MAX_TOKENS = 1200
 
-# This model will happily spend the entire completion budget thinking before it
-# writes anything: a 150-word question once produced no answer at all after eight
-# minutes and 2000 tokens. The chat template accepts enable_thinking, and with it
-# off there are no reasoning tokens at all - the budget goes on the answer.
-#
-# Measured on node-0001: "17 times 3" costs 25 tokens with thinking and 92
-# without, but the tokens without are ANSWER rather than deliberation.
-#
-#   --think   asks for reasoning anyway, for problems that deserve it.
-THINK_BY_DEFAULT = False
+sys.path.insert(0, "/usr/local/lib/anvil")
+import memory  # noqa: E402  - the shared store, so --history and the proxy agree
 
-
-BRIEF = "/usr/local/bin/anvil-brief"
 
 SYSTEM = (
     "You are the resident model on node-0001, an AOS machine. Answer ONLY from the FACTS "
     "given in the user message. Every fact line begins with the file or command it came "
-    "from. Rules, in order: (1) if the facts do not answer the question, say exactly what "
-    "is missing - never invent a number, a hostname, a service, an event or a reason; "
-    "(2) prefer quoting the fact over paraphrasing it; (3) if the facts contradict each "
-    "other, say both and say they disagree; (4) be brief - two or three sentences unless "
-    "asked for more; (5) use the facts' own words - do NOT upgrade a new listening socket "
-    "into a breach, an attack or an intruder unless the facts say so, because a false alarm "
-    "is a fault here too. You are not a general assistant; you are the machine's account "
-    "of itself."
+    "from. Rules, in order: (1) if the facts do not answer the question, say exactly what is "
+    "missing - never invent a number, a hostname, a service, an event or a reason; (2) prefer "
+    "quoting the fact over paraphrasing it; (3) if the facts contradict each other, say both "
+    "and say they disagree; (4) be brief - two or three sentences unless asked for more; "
+    "(5) use the facts' own words - do NOT upgrade a new listening socket into a breach, an "
+    "attack or an intruder unless the facts say so, because a false alarm is a fault here "
+    "too. You are not a general assistant; you are the machine's account of itself."
 )
 
 
+def gather_brief():
+    """The sourced facts, from anvil-brief. Empty string if it cannot be gathered.
+
+    Until 2026-12-24 this tool sent the bare question to the model - no brief, no machine
+    state - so "details of the intruder alert" had no answer in its context at all, and a
+    small model with no facts will invent one or shrug (SYMPTOMS row 93).
+    """
+    try:
+        result = subprocess.run(["anvil-brief"], capture_output=True, text=True, timeout=240)
+        return (result.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def call_model(prompt, think, max_tokens):
+    brief = gather_brief()
+    current = [line for line in brief.splitlines()
+               if line.lstrip("- ").startswith(("[security]", "[lamps]", "[anvil-failsafe]"))]
+    now = ("\n".join(current) if current
+           else "no current-state facts were gathered - say so rather than assuming")
+    body = json.dumps({
+        "model": MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content":
+                "FACTS about this machine, gathered by anvil-brief a moment ago:\n\n"
+                + brief
+                + "\n\nCURRENT STATE - these lines are the authority for \"now\", whatever "
+                  "the history above says:\n" + now
+                + "\n\nQUESTION: " + prompt},
+        ],
+        "max_tokens": max_tokens,
+        "chat_template_kwargs": {"enable_thinking": think},
+        "temperature": 0.3,
+    }).encode()
+    request = urllib.request.Request(ENDPOINT, data=body,
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=1800) as response:
+        return json.load(response)
+
+
 def main(argv):
-    think = "--think" in argv
-    speak = "--speak" in argv
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--think", action="store_true")
+    parser.add_argument("--speak", action="store_true")
+    parser.add_argument("--history", nargs="?", const="10")
+    parser.add_argument("--stat", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--new", action="store_true")
+    parser.add_argument("--max-tokens", type=int, default=MAX_TOKENS)
+    args, _unknown = parser.parse_known_args(argv)
+
+    if args.verify:
+        ok, message = memory.verify()
+        print(("memory: " if ok else "memory BROKEN: ") + message)
+        return 0 if ok else 1
+
+    if args.stat:
+        records = memory.read_records()
+        turns = [r for r in records if r.get("role") in ("user", "assistant")]
+        last = turns[-1] if turns else None
+        print("memory: %d turns recorded, %d in the window on each ask%s"
+              % (len(turns), len(memory.window()[0]),
+                 (", last spoken at %s" % last.get("ts", "?")) if last else ""))
+        return 0
+
+    if args.history is not None:
+        try:
+            count = int(args.history)
+        except ValueError:
+            count = 10
+        records = [r for r in memory.read_records() if r.get("role") in ("user", "assistant")]
+        if not records:
+            print("memory: nothing recorded yet")
+            return 0
+        print("memory: last %d of %d turn(s)" % (min(count, len(records)), len(records)))
+        for record in records[-count:]:
+            via = record.get("via")
+            print("  %s  %-9s %s%s" % (record.get("ts", "?"), record.get("role", "?"),
+                                       record.get("text", "").replace("\n", " ")[:150],
+                                       ("   [via %s]" % via) if via else ""))
+        return 0
+
     prompt = sys.stdin.read().strip()
     if not prompt:
         print("no prompt on stdin", file=sys.stderr)
         return 2
 
-    # THE FACTS, OR NOTHING AT ALL.
-    #
-    # Until 2026-12-24 this sent the bare question to the model: no brief, no machine state,
-    # nothing. Asked "details of the intruder alert" it had no idea - correctly, because it
-    # had been told nothing - and a small model with no facts will either invent an answer or
-    # shrug, both of which this project treats as a fault. The brief is cheap (a few KB) and
-    # every line of it names the file or command it came from, so an answer can be checked.
-    brief = ""
+    if args.new:
+        with memory.Lock():
+            memory.append([{"role": "session", "text": "a new session began"}])
+
+    before = len(memory.read_records())
     try:
-        result = subprocess.run([BRIEF], capture_output=True, text=True, timeout=180)
-        brief = (result.stdout or "").strip()
+        out = call_model(prompt, args.think, args.max_tokens)
+    except urllib.error.HTTPError as exc:
+        print("the proxy returned HTTP %d: %s" % (exc.code, exc.read()[:200]), file=sys.stderr)
+        return 3
     except Exception as exc:
-        # SAY SO. The first version of this patch let a failed brief fall through to a
-        # silent exit 2 - no answer, no reason - which is the fault this project keeps
-        # writing down (SYMPTOMS row 90's shape). A question that cannot be answered from
-        # facts still deserves an account of why.
-        print("anvil-ask: the brief could not be gathered (%r); answering without facts "
-              "would be guessing, so refusing" % (exc,), file=sys.stderr)
-        return 2
-
-    if not brief:
-        print("anvil-ask: the brief was empty - refusing to answer from nothing",
-              file=sys.stderr)
-        return 2
-
-    # THE LINE THAT MATTERS, read last.
-    #
-    # With the brief in place the model finally answered from facts - and still said an
-    # alert was "still raised" when the brief said, in plain words, that it was not. A small
-    # model attends most to the END of its context, so the current-state lines are repeated
-    # immediately before the question, labelled as the authority. The alternative is to let
-    # it summarise the log and hope, which is how a confident wrong answer gets trusted.
-    current = [line for line in brief.splitlines()
-               if line.lstrip("- ").startswith(("[security]", "[lamps]", "[anvil-failsafe]"))]
-    now = ("\n".join(current) if current
-           else "no current-state facts were gathered - say so rather than assuming")
-
-    body = json.dumps({
-        "model": "anvil-node",
-        "messages": [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": "FACTS about this machine, gathered by anvil-brief "
-                                        "a moment ago:\n\n" + brief +
-                                        "\n\nCURRENT STATE - these lines are the authority "
-                                        "for \"now\", whatever the history above says:\n" + now +
-                                        "\n\nQUESTION: " + prompt},
-        ],
-        "max_tokens": MAX_TOKENS,
-        "chat_template_kwargs": {"enable_thinking": think},
-        "temperature": 0.3,
-    }).encode()
-
-    req = urllib.request.Request(ENDPOINT, data=body,
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=600) as r:
-            out = json.load(r)
-    except Exception as exc:
-        print("model request failed: %r" % (exc,), file=sys.stderr)
+        # If the proxy is down, say that plainly rather than reporting a model failure
+        # that is really a missing service.
+        print("could not reach the proxy at %s: %r" % (PROXY, exc), file=sys.stderr)
+        print("is anvil-memory running?  systemctl status anvil-memory", file=sys.stderr)
         return 3
 
-    msg = out["choices"][0]["message"]
-    text = (msg.get("content") or "").strip()
+    message = out["choices"][0]["message"]
+    text = (message.get("content") or "").strip()
     if not text:
         text = "(the model returned no content - it may have spent the budget on reasoning)"
     print(text)
 
-    if speak:
-        # One sentence is what a person can absorb; the rest stays on screen.
-        spoken = text.replace("\n", " ")[:280]
-        # No local "import subprocess" here: an import inside a function makes the name
-        # local to the whole function, so the earlier use above raised UnboundLocalError
-        # and the tool refused to answer at all (found a minute after deploying it).
-        subprocess.run(["anvil-say", spoken], timeout=300)
+    # The proxy records the turn. Read back how many it added, rather than assuming:
+    # this is how the double-recording above was noticed.
+    added = len(memory.read_records()) - before
+    kept, dropped = memory.window()
+    note = "memory: proxy recorded %d turn(s), %d now in the window" % (
+        added, max(0, len(kept)))
+    if dropped:
+        note += ", %d older not in the window (still in the record)" % dropped
+    if added != 2:
+        note += "  <- expected 2; something else is writing to the store"
+    print(note, file=sys.stderr)
+
+    if args.speak:
+        try:
+            subprocess.run(["anvil-say", text[:400]], timeout=120)
+        except Exception as exc:
+            print("speak failed: %r" % (exc,), file=sys.stderr)
     return 0
 
 
