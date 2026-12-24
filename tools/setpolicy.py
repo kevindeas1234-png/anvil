@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write a policy table into an BICKERN disk image (sector 1).
+"""Write a policy table into an BICKIRON disk image (sector 1).
 
 The kernel reads this sector at startup. It is how a decision made *outside* the
 kernel - by a person, a script, or an agent - changes how much work the machine
@@ -100,7 +100,7 @@ def selfcheck() -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="write an BICKERN policy table")
+    parser = argparse.ArgumentParser(description="write an BICKIRON policy table")
     parser.add_argument("--image", default=r"D:\OS\images\testdisk.img")
     parser.add_argument("--chunk", type=int, default=4)
     parser.add_argument("--flush", type=int, default=1)

@@ -1,8 +1,8 @@
 #!/bin/sh
-# anvil-metal-check.sh - read BICKERN's store off the metal disk and verify it.
+# anvil-metal-check.sh - read BICKIRON's store off the metal disk and verify it.
 #
 # This is how a machine with no serial port and no working screen reports what
-# its own kernel did: BICKERN writes the store to the disk, and Linux - booted
+# its own kernel did: BICKIRON writes the store to the disk, and Linux - booted
 # afterwards, over SSH - reads those sectors and checks them with the
 # independent reference implementation. The disk is the channel.
 #
@@ -62,11 +62,11 @@ dd if="$DEV" of="$OUT" bs=512 count="$SECS" status=none
 echo "read back  : $(stat -c %s "$OUT") bytes"
 
 echo
-echo "--- is there an BICKERN superblock in sector 0? ---"
+echo "--- is there an BICKIRON superblock in sector 0? ---"
 if dd if="$OUT" bs=512 count=1 status=none | head -c 8 | grep -q "BICKERNRS1"; then
     echo "YES: magic BICKERNRS1 present - a store was written here"
 else
-    echo "NO: no BICKERNRS1 magic. Either BICKERN never wrote here, or it never ran."
+    echo "NO: no BICKERNRS1 magic. Either BICKIRON never wrote here, or it never ran."
     echo "    (this is the expected result before any metal boot: a verifier that"
     echo "     cannot report a negative proves nothing)"
 fi

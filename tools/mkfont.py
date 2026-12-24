@@ -1,4 +1,4 @@
-"""Render an 8x16 console font from a TrueType font, and check the table BICKERN carries.
+"""Render an 8x16 console font from a TrueType font, and check the table BICKIRON carries.
 
     py tools\\mkfont.py --check                      compare kernel/font8x16.c with a fresh render
     py tools\\mkfont.py --emit kernel/font8x16.c     write the C table
@@ -226,7 +226,7 @@ def cmd_check(args, glyphs, font_note: str) -> int:
 def cmd_preview(args, glyphs) -> int:
     from PIL import Image
 
-    text = args.text or "BICKERN KERNEL ONLINE 0123456789"
+    text = args.text or "BICKIRON KERNEL ONLINE 0123456789"
     scale = max(1, args.scale)
     width = CELL_W * scale * len(text) + 8
     height = CELL_H * scale + 8
@@ -248,7 +248,7 @@ def cmd_preview(args, glyphs) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="render/check BICKERN's 8x16 console font")
+    parser = argparse.ArgumentParser(description="render/check BICKIRON's 8x16 console font")
     parser.add_argument("--check", metavar="C_FILE",
                         help="compare this table with a fresh render")
     parser.add_argument("--emit", metavar="C_FILE", help="write the C table here")

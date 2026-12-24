@@ -1,4 +1,4 @@
-/* BICKERN - M10: a raw record store, with no partition table and no filesystem.
+/* BICKIRON - M10: a raw record store, with no partition table and no filesystem.
  *
  * The disk has no opinion about partitions; what a partition table actually
  * provides is a *convention for finding things*. Skipping it means supplying
@@ -128,9 +128,10 @@ static u32 superblock_fnv(void)
 
 /* THE FORMAT IDENTIFIER IS NOT A BRAND.
  *
- * It was "ANVILRS1", and renaming the project to BICKERN silently changed the on-disk
- * format: a disk written yesterday would be refused today as "not mine", by a kernel
- * that is otherwise identical. Found during the rename, because the store hashes moved
+ * It was "ANVILRS1", and renaming the project carried it along - a brand change silently
+ * rewriting a format, so a disk written yesterday would be refused today as "not mine"
+ * by an otherwise identical kernel. (The name has moved since; the format did not, and
+ * will not again. SYMPTOMS row 85.) Found during the rename, because the store hashes moved
  * when nothing about the store had changed. A magic names a *format and a version*; the
  * brand goes in the docs, where it can change without invalidating anybody's disk.
  *

@@ -13,7 +13,7 @@ Design rules, from M32-DRIVE-HEALTH.md:
   * an alert names the serial and the role, always.
   * never write to a disk to test it.
 
-History: one CSV per serial, append-only, in /srv/bickern-data/health/.
+History: one CSV per serial, append-only, in /srv/bickiron-data/health/.
 """
 
 import csv
@@ -23,8 +23,8 @@ import os
 import subprocess
 import sys
 
-HEALTH_DIR = "/srv/bickern-data/health"
-ALERT_DIR = "/srv/bickern-data/alerts"
+HEALTH_DIR = "/srv/bickiron-data/health"
+ALERT_DIR = "/srv/bickiron-data/alerts"
 ALERT_FILE = os.path.join(ALERT_DIR, "alerts.jsonl")
 IDENTITY = "/etc/anvil/identity.json"
 

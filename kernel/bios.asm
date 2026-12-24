@@ -1,4 +1,4 @@
-; BICKERN - call the BIOS from 32-bit protected mode.
+; BICKIRON - call the BIOS from 32-bit protected mode.
 ;
 ; There is no USB or AHCI driver in this kernel, but the firmware already has
 ; one. So: drop to real mode, ask the BIOS, come back. This is the most delicate

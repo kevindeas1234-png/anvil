@@ -5,7 +5,7 @@
 Builds a partitioned hard-disk image with mkbootdisk.py, boots it in QEMU, boots the
 floppy image with the same build, and compares the two serial logs.
 
-The claim being tested is narrow and exact: **BICKERN behaves identically whichever
+The claim being tested is narrow and exact: **BICKIRON behaves identically whichever
 medium it was booted from.** Anything that differs has to be one of the known items
 below, each of which is a statement about the boot device rather than about the kernel:
 

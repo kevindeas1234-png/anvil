@@ -10,14 +10,14 @@ that is the next piece of work.
 
 ## The principle, first
 
-**BICKERN writes sectors, not files.** There is no FAT, no exFAT, no NTFS driver, and none is planned
+**BICKIRON writes sectors, not files.** There is no FAT, no exFAT, no NTFS driver, and none is planned
 near-term. A Windows-formatted stick is, to this kernel, a sequence of blocks with a structure it
 cannot read. So:
 
-- the log goes into a **reserved LBA range** of the medium BICKERN booted from — not into a file
+- the log goes into a **reserved LBA range** of the medium BICKIRON booted from — not into a file
 - the witness reads those same raw sectors back through `\\.\PhysicalDriveN`, the way `write-stick.ps1`
   already does
-- **a second stick is for Linux, not for BICKERN.** Linux has filesystems; this doesn't
+- **a second stick is for Linux, not for BICKIRON.** Linux has filesystems; this doesn't
 - if files are ever needed, that is its own milestone, and the first version is a **read-only FAT**
   driver, because FAT is the only format a boot medium is guaranteed to use
 
@@ -35,7 +35,7 @@ model is what turns a working feature into a bug report.
 
 ## The boot half — verified 2026-12-23
 
-BICKERN booted from a **partitioned hard disk** for the first time, from an image built
+BICKIRON booted from a **partitioned hard disk** for the first time, from an image built
 by `tools/mkbootdisk.py` (stage1 at LBA 0 with the partition entry written into its own
 bytes, kernel at LBA 2048, type 0x83, 64 MiB).
 
@@ -63,7 +63,7 @@ two runs only because the drive number is part of what it tried to write.
 ### The collision this exposed, and the next piece of work
 
 `kernel/block.c` **prefers AHCI**, deliberately: on metal it is the only driver that can
-exist. But that means the moment BICKERN boots from a disk on the AHCI controller, the
+exist. But that means the moment BICKIRON boots from a disk on the AHCI controller, the
 store targets **the disk it booted from** — and `store_init` formats LBA 0 as its
 superblock, which is the boot sector. The machine would erase the thing that starts it
 on first boot, and never boot again.

@@ -1,4 +1,4 @@
-# Handover — BICKERN / io_bench
+# Handover — BICKIRON / io_bench
 
 Written 2026-10-27. Everything below is on disk; nothing depends on this chat.
 
@@ -6,10 +6,10 @@ Written 2026-10-27. Everything below is on disk; nothing depends on this chat.
 
 | Component | Where | Status |
 |---|---|---|
-| BICKERN kernel | `D:\OS` | milestones 0–8 green; M9 (arbitrary-LBA read) green 2026-11-15 |
+| BICKIRON kernel | `D:\OS` | milestones 0–8 green; M9 (arbitrary-LBA read) green 2026-11-15 |
 | io_bench | `D:\io_bench` | complete, MIT, findings in README |
 | AOS pipeline | `D:\AOS` | working, runs 1–2 archived |
-| Skills | global | `bickern-kernel`, `io-bench`, `aos-audit` |
+| Skills | global | `bickiron-kernel`, `io-bench`, `aos-audit` |
 | Backlog | `BACKLOG.md`, with a pass condition per ticket | 4 open |
 
 ## The test

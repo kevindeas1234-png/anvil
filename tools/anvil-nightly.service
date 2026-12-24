@@ -1,6 +1,6 @@
 [Unit]
-Description=BICKERN nightly task - one bounded job for the resident agent
-Documentation=file:///srv/bickern-data/lessons/nightly.log
+Description=BICKIRON nightly task - one bounded job for the resident agent
+Documentation=file:///srv/bickiron-data/lessons/nightly.log
 
 [Service]
 Type=oneshot

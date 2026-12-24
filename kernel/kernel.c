@@ -1,6 +1,6 @@
-/* BICKERN - milestone 4b: the asm kernel's capabilities, in C.
+/* BICKIRON - milestone 4b: the asm kernel's capabilities, in C.
  *
- * Named for the bickern: the stake anvil a smith fits into the anvil when the work
+ * Named for the bickiron: the stake anvil a smith fits into the anvil when the work
  * needs a shape the main face does not have. A kernel is the surface everything else
  * is forged on, and this one is built to be fitted to rather than admired - see
  * D:\AOS\NAMING.md for why the old name could not stay.
@@ -255,7 +255,7 @@ static const char *vector_name(u32 vector)
  * underneath it:
  *
  *   VGA text     the 80x25 buffer at 0xB8000, two bytes a cell. Works on any
- *                machine with a legacy VGA BIOS, and it is what BICKERN has used
+ *                machine with a legacy VGA BIOS, and it is what BICKIRON has used
  *                since 0.1.2.
  *   framebuffer  a linear buffer the firmware chose (M27). One byte per channel,
  *                no driver, just stores to memory: 1024x768x24 is 128x48 cells of
@@ -267,7 +267,7 @@ static const char *vector_name(u32 vector)
  * both and the log has to say which happened. NOTHING here feeds back into the
  * serial path, so what verify.py checks stays byte-for-byte unchanged.
  *
- * THE SCREEN IS A HUMAN INTERFACE, NEVER A DEPENDENCY (Decision 24). BICKERN has
+ * THE SCREEN IS A HUMAN INTERFACE, NEVER A DEPENDENCY (Decision 24). BICKIRON has
  * to boot, run, record and be auditable with no display at all: no framebuffer,
  * no VGA, no monitor attached. The screen draws characters that are already on
  * their way to the serial log, and it is allowed to do nothing else. Three rules
@@ -301,7 +301,7 @@ static const char *vector_name(u32 vector)
 #define GLYPH_H 16
 
 /* Rule 3. Overridable on the compiler's command line: -DAOS_SCREEN=0 builds an
- * image that never draws, so "BICKERN does not need a screen" is something anyone
+ * image that never draws, so "BICKIRON does not need a screen" is something anyone
  * can check rather than something this comment asserts. */
 #ifndef AOS_SCREEN
 #define AOS_SCREEN 1
@@ -316,6 +316,13 @@ static const char *vector_name(u32 vector)
  * claim about a running system, not about a build. */
 #ifndef AOS_SELFTEST
 #define AOS_SELFTEST 1
+#endif
+
+/* The project's version, supplied by the build from the VERSION file. "0.0-unversioned"
+ * is deliberately ugly: a build that forgot to pass it should look wrong rather than
+ * claim a number it was not given. */
+#ifndef AOS_VERSION
+#define AOS_VERSION "0.0-unversioned"
 #endif
 
 /* -DAOS_FB_PROBE_LIE=1 makes the framebuffer probe always fail, so the refusal
@@ -338,7 +345,7 @@ static const char *vector_name(u32 vector)
 
 /* A linear framebuffer never lives below the kernel, the page directory or the
  * heap arena; anything reported down there is a firmware mistake, and adopting it
- * would scribble over working memory. 4 MB clears everything BICKERN places itself. */
+ * would scribble over working memory. 4 MB clears everything BICKIRON places itself. */
 #define FB_MIN_ADDR 0x00400000u
 
 static u32 con_row = HEADER_ROWS;   /* cursor in cells, whichever screen is live */
@@ -523,10 +530,14 @@ static void __attribute__((noinline)) con_text_at(u32 row, u32 col, const char *
  */
 static void con_banner(void)
 {
+    /* The version is not written here, and not written twice. The build reads the VERSION
+     * file in the repository root and passes it as -DAOS_VERSION, so the number a person
+     * reads on the screen is the number in the tree. A banner with a hand-typed version in
+     * it is a banner that lies the first time somebody forgets. */
     static const char *const lines[3] = {
-        "BICKERN - an AOS system",
+        "BICKIRON " AOS_VERSION " - an AOS system",
         "booting from removable disk - nothing is written to it",
-        "build 2026-11-29 - every action is recorded"
+        "every action is recorded - and this is " AOS_VERSION
     };
     u32 i;
 
@@ -1056,7 +1067,7 @@ static void shell(void)
     u32 last_activity;
     int seen_input = 0;
 
-    print("\r\nBICKERN shell ready. type 'help'\r\nbickern> ");
+    print("\r\nBICKIRON shell ready. type 'help'\r\nbickiron> ");
     last_activity = ticks;
 
     while (!shell_exit) {
@@ -1097,7 +1108,7 @@ static void shell(void)
             }
             len = 0;
             if (!shell_exit) {
-                print("bickern> ");
+                print("bickiron> ");
             }
             continue;
         }
@@ -1196,7 +1207,7 @@ void timer_tick(void)
     ticks++;
 
     /* The tick test is the harness's, not the machine's. A person sitting in front
-     * of an installed BICKERN should not watch ten lines of self-test scroll past
+     * of an installed BICKIRON should not watch ten lines of self-test scroll past
      * before the prompt appears, so the printing is compiled out of the
      * person-facing build while the count itself keeps running - the shell's idle
      * timeout is measured in ticks. */
@@ -1559,11 +1570,11 @@ void kmain(u32 boot_info_addr)
     con_note(fb_base ? "fb" : "vga");   /* proves the screen works before anything else */
     serial_init();
     con_step(4);
-    con_note("serial");       /* if this appears and 'BICKERN' does not, the UART is the problem */
-    print("BICKERN KERNEL ONLINE\r\n");   /* the first serial write is the risky one */
+    con_note("serial");       /* if this appears and 'BICKIRON' does not, the UART is the problem */
+    print("BICKIRON KERNEL ONLINE\r\n");   /* the first serial write is the risky one */
     con_step(5);
-    print("bickern: started\r\n");
-    print("bickern: serial online\r\n");
+    print("bickiron: started\r\n");
+    print("bickiron: serial online\r\n");
 
     print("memory: ");
     put_dec(bi->mem_kb);
@@ -1644,6 +1655,11 @@ void kmain(u32 boot_info_addr)
      * not have to guess the era from the banner, and a rename cannot confuse it. This
      * exists because 90 logs became unverifiable for an afternoon when the format's
      * identifier changed with the project's name (SYMPTOMS row 88). */
+    evt_begin("boot.version");
+    evt_str("name", "BICKIRON");
+    evt_str("v", AOS_VERSION);
+    evt_end();
+
     evt_begin("boot.model");
     evt_str("fmt", store_fmt_id());
     evt_u32("v", store_fmt_version());
@@ -1682,7 +1698,7 @@ void kmain(u32 boot_info_addr)
     virtio_test();               /* read sector 0 and hash it */
     /* M30 runs BEFORE the store: the block layer chooses a driver at its first
      * call, so the device has to be up before anything asks for a disk. Doing
-     * this the other way round made BICKERN pick virtio in an emulator that also
+     * this the other way round made BICKIRON pick virtio in an emulator that also
      * had AHCI - the test passed while exercising the driver that will not
      * exist on metal.
      *

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create the deterministic disk image BICKERN reads from.
+"""Create the deterministic disk image BICKIRON reads from.
 
 Sector 0 is a known pattern, so the kernel's hash can be checked against the
 host's description of the same bytes. Everything after it is zero.

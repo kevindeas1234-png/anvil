@@ -1,5 +1,5 @@
 #!/bin/sh
-# BICKERN - build, boot, and verify, on Linux, macOS or the BSDs.
+# BICKIRON - build, boot, and verify, on Linux, macOS or the BSDs.
 #
 #   ./test.sh              build, boot headless, verify -> RESULT: PASS/FAIL
 #   ./test.sh mylabel      same, but name the run (logs/mylabel.log)
@@ -73,9 +73,15 @@ say "py   : $PY"
 "$PY" -c 'import sys; print("       python", sys.version.split()[0])'
 
 # --- build -----------------------------------------------------------------
+# The version a person reads on the screen comes from one file. Test and release builds
+# therefore cannot disagree about what they are.
+AOS_VERSION=$(cat "$ROOT/VERSION" 2>/dev/null | tr -d ' \r\n')
+[ -n "$AOS_VERSION" ] || die "VERSION file missing or empty"
+say "version: $AOS_VERSION"
+
 CCFLAGS="-target x86-freestanding -ffreestanding -nostdlib -fno-builtin -fno-pic \
 -fno-stack-protector -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2 -mno-avx \
--msoft-float -O2 -c"
+-msoft-float -O2 -DAOS_VERSION=\"$AOS_VERSION\" -c"
 
 # A metal image may only write to ONE disk, named at compile time by its serial.
 # Emulator builds leave it unset: QEMU's drive serial is not knowable here, and a

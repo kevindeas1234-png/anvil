@@ -1,11 +1,11 @@
 @echo off
 setlocal
-rem BICKERN + link demo: boot the kernel and talk to it over localhost TCP.
+rem BICKIRON + link demo: boot the kernel and talk to it over localhost TCP.
 rem Serial goes to 127.0.0.1:4444 (a chardev, not a NIC - networking stays off).
 set "OSROOT=%~dp0"
 
 echo ==========================================================
-echo   BICKERN - serial link demo
+echo   BICKIRON - serial link demo
 echo ==========================================================
 echo.
 

@@ -1,4 +1,4 @@
-; BICKERN - stage 1 boot sector.
+; BICKIRON - stage 1 boot sector.
 ;
 ; Loads the kernel from LBA 1 upwards. Two paths, because one image has to boot
 ; from a floppy, a USB stick and a hard disk:
@@ -278,7 +278,7 @@ dap_off:        dw 0
 dap_seg:        dw 0x1000
 dap_lba:        dq 1
 
-msg_disk_error: db "BICKERN: disk read failed", 13, 10, 0
+msg_disk_error: db "BICKIRON: disk read failed", 13, 10, 0
 
 times 510 - ($ - $$) db 0
 dw 0xAA55

@@ -1,5 +1,5 @@
 [Unit]
-Description=BICKERN security watch, every two minutes
+Description=BICKIRON security watch, every two minutes
 
 [Timer]
 # Frequent enough to notice a burst while it is happening, sparse enough that the

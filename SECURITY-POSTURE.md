@@ -19,7 +19,7 @@ ss -tlnp        on the node, at any time
 
 ## What is enforced
 
-- **Firewall: inbound default deny.** `nft list ruleset` shows one table, `bickern`,
+- **Firewall: inbound default deny.** `nft list ruleset` shows one table, `bickiron`,
   dropping everything except established conversations, loopback, ICMP, and TCP 22
   and 8090 from `192.168.0.0/24`. Loaded at boot by `nftables.service`.
 - **SSH: keys only.** `sshd -T | grep passwordauthentication` → `no`. MaxAuthTries
@@ -51,7 +51,7 @@ ss -tlnp        on the node, at any time
    internet source address, so it is dropped before sshd or the web console ever
    see it. Forwarding the ports would not expose them; it would only produce
    dropped packets and a red case light.
-2. **Physical access.** Anyone who can plug in a stick can boot BICKERN, or any
+2. **Physical access.** Anyone who can plug in a stick can boot BICKIRON, or any
    Linux, and read the disks. A BIOS password would help; it also fights the
    USB-boot testing this project depends on. Not set, deliberately, and worth
    revisiting.
@@ -83,7 +83,7 @@ this machine. Nothing on the internet has a route to `192.168.0.233` on any port
 the two layers behind it have never been asked to do any work from outside:
 
 1. the router forwards nothing here;
-2. nftables (`table inet bickern`, policy **drop**) accepts port 22 and 8090 **only from
+2. nftables (`table inet bickiron`, policy **drop**) accepts port 22 and 8090 **only from
    `192.168.0.0/24`**, and counts-and-drops everything else.
 
 Note the table family: `inet`, not `ip`. It filters **IPv6 as well**, which matters
@@ -125,5 +125,5 @@ nft list ruleset                           # what the firewall is enforcing
 sshd -T | grep -E 'password|permitroot'    # how anyone can get in
 journalctl -u ssh | grep -c 'Failed pass'  # attempts against the door
 anvil-requests list                        # what the agent has asked for
-cat /srv/bickern-data/web/access.log | tail  # who has used the phone console
+cat /srv/bickiron-data/web/access.log | tail  # who has used the phone console
 ```

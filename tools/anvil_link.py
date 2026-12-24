@@ -1,4 +1,4 @@
-"""Talk to a running BICKERN kernel over QEMU's TCP serial port.
+"""Talk to a running BICKIRON kernel over QEMU's TCP serial port.
 
 Drives the shell, checks the answers, and writes the transcript to
 logs/link.log. Localhost only.
@@ -15,7 +15,7 @@ import time
 
 HOST = "127.0.0.1"
 PORT = 4444
-PROMPT = b"bickern> "
+PROMPT = b"bickiron> "
 COMMANDS = ("help", "mem", "heap", "ticks", "exit")
 
 
@@ -50,7 +50,7 @@ def read_until(sock: socket.socket, marker: bytes, timeout: float = 6.0):
 def main() -> int:
     sock = connect()
     if sock is None:
-        print(f"could not connect to BICKERN on {HOST}:{PORT}")
+        print(f"could not connect to BICKIRON on {HOST}:{PORT}")
         print("is the VM running? start run_vm_link.bat")
         return 2
 
@@ -84,7 +84,7 @@ def main() -> int:
         handle.write(text)
 
     checks = {
-        "prompt appeared": "bickern> " in text,
+        "prompt appeared": "bickiron> " in text,
         "help lists commands": "commands: help" in text,
         "mem answered": "usable MB:" in text,
         "heap answered": "arena 0x" in text,

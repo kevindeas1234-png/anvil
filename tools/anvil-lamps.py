@@ -36,7 +36,7 @@ DEVICE = ["--client", "127.0.0.1:6742", "-d", "0", "-z", "0", "-sz", "60", "-m",
 METRICS = "http://127.0.0.1:8080/metrics"
 SIGNAL = "/run/anvil-lamps/signal"     # written by the agent: "colour expiry_epoch"
 STATE_FILE = "/run/anvil-lamps/state"  # published for anything that wants to read it
-SECURITY_FLAG = "/run/bickern-security/alert"   # written by anvil-watch, with an expiry
+SECURITY_FLAG = "/run/bickiron-security/alert"   # written by anvil-watch, with an expiry
 
 # The scheme a person already knows from indicator lights:
 #
@@ -117,7 +117,7 @@ def waiting_for_human():
     # comparing names silently swallowed every re-ask.
     last_answer = {}
     try:
-        with open("/srv/bickern-data/requests/answers.log") as f:
+        with open("/srv/bickiron-data/requests/answers.log") as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) >= 3 and parts[1] in ("grant", "deny"):
@@ -126,7 +126,7 @@ def waiting_for_human():
         pass
 
     try:
-        with open("/srv/bickern-data/requests/requests.jsonl") as f:
+        with open("/srv/bickiron-data/requests/requests.jsonl") as f:
             for line in f:
                 line = line.strip()
                 if not line:

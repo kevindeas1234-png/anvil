@@ -4,7 +4,7 @@
   "granted_at": "2026-12-23",
   "granted": {
     "read_workspace":        {"at": "2026-12-22", "note": "read files under /home/striker/work only"},
-    "run_test":              {"at": "2026-12-22", "note": "build BICKERN and boot it in QEMU; snapshot mode, nothing outside its own tree"},
+    "run_test":              {"at": "2026-12-22", "note": "build BICKIRON and boot it in QEMU; snapshot mode, nothing outside its own tree"},
     "self_audit":            {"at": "2026-12-22", "note": "read its own uid 1001 exec records from the kernel audit log"},
     "inspect_hardware":      {"at": "2026-12-22", "note": "read-only: cpu, board, pci, disks, network, services"},
     "read_health":           {"at": "2026-12-22", "note": "drive health report, by serial and role"},

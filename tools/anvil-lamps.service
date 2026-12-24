@@ -1,5 +1,5 @@
 [Unit]
-Description=BICKERN lamps - the case lighting shows the machine's own state
+Description=BICKIRON lamps - the case lighting shows the machine's own state
 Documentation=https://openrgb.org
 After=llama-server.service multi-user.target
 Wants=llama-server.service

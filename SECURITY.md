@@ -10,7 +10,7 @@ Expect no particular response time.
 
 ## Known exposures, by design
 
-| Raw sector access | BICKERN has no partition table parser, no filesystem and no write protection. Sandboxing comes from `run_vm.bat` (file-backed images plus `-snapshot`), not from the kernel. |
+| Raw sector access | BICKIRON has no partition table parser, no filesystem and no write protection. Sandboxing comes from `run_vm.bat` (file-backed images plus `-snapshot`), not from the kernel. |
 
 ## General
 

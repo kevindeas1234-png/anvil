@@ -1,6 +1,6 @@
 /* block.c - one disk, two drivers, and the store none the wiser.
  *
- * Until M30 the block API lived in virtio.c, which meant "BICKERN persists" was
+ * Until M30 the block API lived in virtio.c, which meant "BICKIRON persists" was
  * welded to a device that only exists inside QEMU. On metal there was nothing
  * to call. This file exists so that `store.c` can keep calling blk_* and not
  * care whether the sectors come from virtio or from an AHCI controller.

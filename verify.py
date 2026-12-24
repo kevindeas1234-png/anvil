@@ -20,9 +20,11 @@ import re
 import sys
 
 M0_MARKERS = (
-    # The oldest milestone, and the three names this machine has had: the asm kernel called
-    # itself AOS, the C kernel ANVIL, and from 2026-12-24 BICKERN. Any of them is this.
-    ("AOS KERNEL ONLINE", "ANVIL KERNEL ONLINE", "BICKERN KERNEL ONLINE"),
+    # The oldest milestone, and every name this machine has had: the asm kernel called
+    # itself AOS, the C kernel ANVIL, then BICKERN for an afternoon, now BICKIRON. Any of
+    # them is this machine - the log decides, and no evidence is rewritten.
+    ("AOS KERNEL ONLINE", "ANVIL KERNEL ONLINE", "BICKERN KERNEL ONLINE",
+     "BICKIRON KERNEL ONLINE"),
     "memory: ",
     " KB conventional",
 )
@@ -59,15 +61,16 @@ M13_MARKERS = (
     "panic: halted",
 )
 
-# One machine, two names on the record: BICKERN from 2026-12-24, ANVIL before it. The log
+# One machine, two names on the record: BICKIRON from 2026-12-24, ANVIL before it. The log
 # decides which it is, and a marker is satisfied by either spelling - the alternative was
 # rewriting 90 logs, which is not a thing this project does.
 M4_MARKERS = (
-    # Three names, one machine: AOS in the earliest logs, ANVIL until 2026-12-24, BICKERN
+    # Three names, one machine: AOS in the earliest logs, ANVIL until 2026-12-24, BICKIRON
     # after it. The log's own words decide the era; no evidence is rewritten to suit a tool.
-    ("BICKERN KERNEL ONLINE", "ANVIL KERNEL ONLINE", "AOS KERNEL ONLINE"),
-    ("bickern: started", "anvil: started"),
-    ("bickern: serial online", "anvil: serial online"),
+    ("BICKIRON KERNEL ONLINE", "BICKERN KERNEL ONLINE",
+     "ANVIL KERNEL ONLINE", "AOS KERNEL ONLINE"),
+    ("bickiron: started", "bickern: started", "anvil: started"),
+    ("bickiron: serial online", "bickern: serial online", "anvil: serial online"),
 )
 
 M7_MARKERS = (
@@ -142,8 +145,8 @@ STAGE_MARKERS = (
     "gdt: loaded",
     "pmode: entered",
     # milestone 4+ (C kernel), in the order kmain prints them
-    "bickern: started",
-    "bickern: serial online",
+    "bickiron: started",
+    "bickiron: serial online",
     "memory: ",
     "protected mode: 32-bit",
     "idt: ready",
@@ -168,7 +171,7 @@ STAGE_MARKERS = (
 # time, or the log stops being evidence and becomes a document you have to trust.
 #
 # A log says which era it belongs to: `evt id=boot.model fmt=... v=...` from 2026-12-24
-# onwards, and before that its own banner (ANVIL vs BICKERN) is enough.
+# onwards, and before that its own banner (ANVIL vs BICKIRON) is enough.
 EPOCHS = {
     "AOSRS001": {
         "label": "AOS record store 001",
@@ -176,7 +179,7 @@ EPOCHS = {
         "magic": b"AOSRS001",
         "disk": b"AOS VIRTIO TEST SECTOR 0",
         "marker": b"AOS LBA 2048 MARKER",
-        "banners": ("BICKERN KERNEL ONLINE", "bickern: started"),
+        "banners": ("BICKIRON KERNEL ONLINE", "bickiron: started"),
     },
     "ANVILRS1": {
         "label": "ANVIL record store 1",
@@ -244,6 +247,7 @@ EVT_FIELDS = {
     "boot.e820":    ("entries", "usable_kb"),
     "boot.video":   ("mode", "width", "height", "bpp", "pitch", "set"),
     "input.line":   ("keys", "hex"),
+    "boot.version": ("name", "v"),  # the release that wrote this log
     "boot.model":   ("fmt", "v"),   # the log names the format that wrote it
     "page.on":      ("verified",),
     "heap.ok":      ("arena", "size_kb"),
@@ -288,7 +292,7 @@ def check_records(text: str, expect: dict | None) -> bool:
     lines = [line for line in text.splitlines() if line.startswith("evt ")]
 
     if not lines:
-        if "BICKERN shell ready" in text:
+        if "BICKIRON shell ready" in text:
             print("  [FAIL] kernel reached the shell but emitted no event records")
             hint("if this run went green before, suspect a call placed after an early "
                  "return: the validation exists but is never reached (M20, 2026-11-26)")
@@ -454,7 +458,7 @@ def check(path: str, require_lba: bool = False,
         milestone = 8
     elif "virtio: sector0 fnv=" in text:
         milestone = 7
-    elif "bickern:" in text or "c-kernel:" in text:
+    elif "bickiron:" in text or "c-kernel:" in text:
         milestone = 4
     elif "exception 0x" in text or "fault test: raising #UD" in text:
         milestone = 3
@@ -527,7 +531,7 @@ def check(path: str, require_lba: bool = False,
     def require(markers) -> None:
         """A marker is satisfied by any of its spellings.
 
-        ANVIL and BICKERN are the same machine at different times, and the logs before
+        ANVIL and BICKIRON are the same machine at different times, and the logs before
         2026-12-24 say the old name. Rewriting evidence to suit a later tool is not
         something this project does, so the checker reads both.
         """

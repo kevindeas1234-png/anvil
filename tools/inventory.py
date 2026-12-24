@@ -5,7 +5,7 @@ Reads every .inf under the driver folder (read-only), extracts the device
 class, provider and hardware IDs, and classifies each package by how feasible
 it would be to support from a small OS.
 
-The point is not to collect drivers - .sys files cannot be loaded into BICKERN.
+The point is not to collect drivers - .sys files cannot be loaded into BICKIRON.
 The point is to know which devices speak a published standard (supportable)
 and which need vendor firmware and closed documentation (not supportable).
 

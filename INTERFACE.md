@@ -5,7 +5,7 @@
 
 ## The objective, in one paragraph
 
-BICKERN's base is an agent controlling bare components: drivers, memory, storage, no human policy compiled
+BICKIRON's base is an agent controlling bare components: drivers, memory, storage, no human policy compiled
 in. A **human interface is a plugin** — something the kernel serves, not part of it — so the base can boot
 headless and still be *usable* when a person attaches one. Access to that plugin is **capability-gated**,
 not trusted by default. All of it travels on the USB stick: one image, drivers probing at boot, the plugin
@@ -92,7 +92,7 @@ plugin written today is the plugin that loads tomorrow.
 LBA 0            boot sector
 LBA 2048         kernel and drivers
 LBA 32768        the log area (M24, raw sectors)
-FAT32 volume     PLUGIN.BIN, driver bundles, configuration — read-only from BICKERN
+FAT32 volume     PLUGIN.BIN, driver bundles, configuration — read-only from BICKIRON
 ```
 
 One image on purpose: there is no filesystem to put a second one in, and the contract is what has to

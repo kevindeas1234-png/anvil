@@ -9,7 +9,7 @@
 set -eu
 
 WANT=${1:?usage: claim-scratch.sh <serial>}
-SAFE=/srv/bickern-data/scratch
+SAFE=/srv/bickiron-data/scratch
 
 DEV=""
 for candidate in /dev/sd? /dev/nvme?n?; do
@@ -50,7 +50,7 @@ echo "writing the warning at LBA 0..."
 BANNER=$(mktemp)
 trap 'rm -f "$BANNER"' EXIT
 head -c 512 /dev/zero > "$BANNER"
-printf 'BICKERN-SCRATCH  SACRIFICIAL TEST TARGET - DO NOT STORE DATA\r\n' \
+printf 'BICKIRON-SCRATCH  SACRIFICIAL TEST TARGET - DO NOT STORE DATA\r\n' \
        'serial %s  model %s  node-0001\r\n' \
        'Claimed %s. Tests may write from LBA 8 upward; leave LBA 0 alone.\r\n' \
        "$WANT" "$MODEL" "$(date -Is)" \

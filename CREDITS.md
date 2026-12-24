@@ -49,7 +49,7 @@ Precision matters more here than reassurance.
 **They establish:**
 
 - The work happened on one machine, on known dates. `D:\AOS_Logs\broker.log`,
-  `bank.log`, `D:\BICKERN_Logs\history.log`, the kernel serial logs in `D:\OS\logs\`, and
+  `bank.log`, `D:\BICKIRON_Logs\history.log`, the kernel serial logs in `D:\OS\logs\`, and
   git commit timestamps all agree.
 - The work evolved rather than appearing fully formed: ten numbered bank snapshots and
   roughly thirty source snapshots record the state at each stage.
@@ -89,7 +89,7 @@ was used to build and to test the work, and because pretending otherwise is rude
 |---|---|---|
 | NASM 2.16.03 | BSD 2-Clause | assembles the boot sector, entry and interrupt stubs |
 | Zig 0.13.0 | MIT | `zig cc` compiles the C and links it |
-| QEMU 11.1.0 | GPL-2.0 | the only machine BICKERN runs on |
+| QEMU 11.1.0 | GPL-2.0 | the only machine BICKIRON runs on |
 | Python 3.x | PSF | `verify.py`, `history.py`, `bank.py`, the chat app |
 | Tkinter | PSF (bundled with Python) | the consent broker's window |
 | LM Studio (Element Labs) | proprietary | ran the models and the agent harness |

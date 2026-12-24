@@ -32,7 +32,7 @@ start:
         hlt
         jmp     .hang
 
-msg:    db 13, 10, "  BICKERN: hello from the boot sector", 13, 10
+msg:    db 13, 10, "  BICKIRON: hello from the boot sector", 13, 10
         db "  if you can read this, the firmware ran my code", 13, 10, 0
 
 ; --- partition table at 446 -------------------------------------------------

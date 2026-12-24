@@ -19,7 +19,7 @@ So the boot medium is not the difficulty. The difficulty is this line, in `stage
 
 **That is floppy geometry, hardcoded.** Put those same bytes on a USB stick or a hard disk
 and the CHS arithmetic names different physical places: it reads the wrong sectors and dies.
-BICKERN cannot currently leave the floppy it was born on.
+BICKIRON cannot currently leave the floppy it was born on.
 
 ## The change
 
@@ -146,7 +146,7 @@ Three sizes were tried, and the middle one is the useful one:
 | Truncated to | Behaviour |
 |---|---|
 | 16 sectors (8 KB) | the firmware rejects the device outright - the boot sector never runs, log empty |
-| 32 sectors (16 KB) | boots, reports `L`, then `BICKERN: disk read failed` and halts cleanly |
+| 32 sectors (16 KB) | boots, reports `L`, then `BICKIRON: disk read failed` and halts cleanly |
 | 64 sectors (32 KB) | boots, reports `L`, and the read past the end **succeeded with zeros** |
 
 The third row is the finding worth keeping. A read past the end of a USB mass storage

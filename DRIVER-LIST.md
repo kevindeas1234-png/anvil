@@ -2,7 +2,7 @@
 
 ## The anecdote
 
-Before writing a line of BICKERN, I did the thing that seemed obviously first: I compiled a
+Before writing a line of BICKIRON, I did the thing that seemed obviously first: I compiled a
 list of every driver my own Windows machine was actually using, and put it in a folder
 next to the kernel. The plan was simple — that list *is* the target. Those are the drivers
 an operating system would have to provide, so they are the drivers I should start
@@ -17,7 +17,7 @@ once thought about, because Windows had always handled them invisibly and correc
 
 **The second is that almost none of it is portable.** That list describes one motherboard,
 at one firmware version, with the exact set of things I happen to have plugged into it.
-There is no useful sense in which it could be shipped as "the drivers BICKERN needs", because
+There is no useful sense in which it could be shipped as "the drivers BICKIRON needs", because
 on your machine the majority of its entries would be wrong. It is not a specification. It
 is a fingerprint.
 
@@ -52,7 +52,7 @@ layer. Each of those is a project on its own — AHCI is a few thousand lines an
 deal of waiting for interrupts that may not arrive.
 
 This is also the honest way to judge any "AI writes an OS" claim, including this one:
-enumerate the classes, and see how many the project has actually touched. BICKERN has
+enumerate the classes, and see how many the project has actually touched. BICKIRON has
 touched exactly one device class, in a virtual machine, and says so.
 
 ## Why the list stays out of this repository
@@ -69,7 +69,7 @@ as code.
 
 ## The first milestone that would make it matter
 
-If you want BICKERN to say something *true* about real hardware without pretending to drive
+If you want BICKIRON to say something *true* about real hardware without pretending to drive
 it, the boundary is small and worth marking: have the kernel enumerate the PCI bus itself,
 print each vendor and device ID, and compare that output with your own list.
 

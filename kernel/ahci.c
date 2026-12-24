@@ -800,7 +800,7 @@ int ahci_test(void)
 
         /* 7. write a known pattern to a scratch LBA, read it back, compare.
          *    This is the operation the BIOS path could not do: AH=43h never
-         *    returned, and until now BICKERN could not write a sector on metal
+         *    returned, and until now BICKIRON could not write a sector on metal
          *    at all. QEMU runs with -snapshot, so the image is untouched. */
         {
             u32 i;

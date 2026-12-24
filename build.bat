@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem BICKERN kernel build: boot sector in NASM, kernel in C.
+rem BICKIRON kernel build: boot sector in NASM, kernel in C.
 rem Flat control flow on purpose - no parenthesised blocks, no PowerShell.
 rem Every step echoes a checkpoint and its exit code, so a failure is never silent.
 set "OSROOT=%~dp0"
@@ -25,7 +25,14 @@ if not exist "%ZIG%" goto no_zig
 rem AOS_SCREEN=0 builds an image that never draws a pixel. The screen is a human
 rem interface, never a dependency (Decision 24): set AOS_SCREEN=0 before running
 rem this file to prove the kernel does not need one.
-set "SCREENFLAG="
+rem The version comes from one file, so the banner cannot disagree with the tree.
+set "AOSVER="
+if exist "%OSROOT%VERSION" set /p AOSVER=<"%OSROOT%VERSION"
+if "%AOSVER%"=="" echo [AOS] VERSION file missing - the build will say 0.0-unversioned
+if not "%AOSVER%"=="" echo [AOS] version: %AOSVER%
+set "VERFLAG=-DAOS_VERSION=\"%AOSVER%\""
+
+set "SCREENFLAG=%VERFLAG%"
 if "%AOS_SCREEN%"=="0" set "SCREENFLAG=%SCREENFLAG% -DAOS_SCREEN=0"
 rem AOS_SELFTEST=0 builds the image a person sits in front of: the shell has no
 rem idle timeout and the deliberate fault test is not compiled in (M28).

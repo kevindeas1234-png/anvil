@@ -1,14 +1,36 @@
 # Changelog
 
-All notable changes to BICKERN. Format follows [Keep a Changelog](https://keepachangelog.com/);
-versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to BICKIRON. Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## What a version number means here
 
-- **The project is called BICKERN.** "Anvil" is carried by about ten live products, two of them AI
+**1.0, 1.1, 1.2 ...** - the owner's scheme: the second number is a released increment, and every
+increment is an update somebody can point at. It is *not* Semantic Versioning, and the difference
+matters, so it is written down rather than assumed:
+
+* **The project version** counts releases. It is in the `VERSION` file, in the banner on the screen,
+  and in every log as `evt id=boot.version name=BICKIRON v=1.0`. One file, so the number a person
+  reads cannot disagree with the tree.
+* **The on-disk format version** is separate and moves only when the bytes change: `AOSRS001` today.
+  It appears in every log as `evt id=boot.model fmt=AOSRS001 v=1`, and it is deliberately **not**
+  named after the project - a rename must never invalidate a disk (SYMPTOMS row 85).
+* So: a project release can go 1.0 -> 1.1 with no change to the format at all, and the format can go
+  `AOSRS002` inside 1.1 if a disk's layout has to change. The first is a headline; the second is a
+  compatibility statement. Conflating them is what cost this project a disk format for ten minutes.
+
+## [1.0] - 2026-12-24
+
+First release with a version on it, and the release that makes the machine usable by a person: it
+draws on its own screen, hears its own keyboard, and stays at its prompt. Everything below is
+verified by the suite in this repository - 92 logs, a two-media comparison and a scripted typing test.
+
+
+- **The project is called BICKIRON** (ANVIL until 2026-12-24, briefly BICKERN that afternoon;
+  the whole trail, including why each step happened and what each cost, is in
+  `D:\AOS\NAMING.md`). "Anvil" is carried by about ten live products, two of them AI
   agent runtimes in our own neighbourhood, and the respelling "Anvill" was worse: it is already a
   Trail of Bits binary-lifting tool, and a near-miss never becomes distinct - search engines and
-  GitHub normalise it, so every result still belongs to someone else. **Bickern** is the stake anvil a
+  GitHub normalise it, so every result still belongs to someone else. **Bickiron** is the stake anvil a
   smith fits into the anvil when the work needs a shape the main face does not have; verified clear
   where checked (see `D:\AOS\NAMING.md` for the searches and sources). The human interface stays
   **Pritchel**. This rename is identity only: names that are the interface to a *running machine* -
@@ -28,7 +50,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **M28 - the machine can hear a keyboard, and an installed machine stays at its prompt.** IRQ1 feeds
   a 64-byte ring from `kernel/keyboard.c` (scancode set 1, shift and caps; no BIOS, no real mode); the
   shell reads it and the serial line through the same prompt and cannot tell them apart. Typing at a
-  booted BICKERN now answers `commands: help, mem, heap, ticks, exit`, checked by
+  booted BICKIRON now answers `commands: help, mem, heap, ticks, exit`, checked by
   `tools/human-check.py`, which injects real scancodes with QEMU's `sendkey` and reads the screen.
   `AOS_SELFTEST=0` builds the image a person sits in front of: no idle timeout, no tick printing and no
   deliberate fault at the end of the boot - it reaches the prompt and stays there. The graded build
@@ -58,7 +80,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   render - exiting 2 when it cannot (no Pillow, no font file) rather than reporting a pass it has not
   earned. `build.bat` also learned to compile and link the font, which it had never done.
 - **A block layer, so the store can run on a metal driver.** `store.c` called `blk_*` functions that
-  lived in `virtio.c`, which made "BICKERN persists" depend on a device that exists only inside QEMU.
+  lived in `virtio.c`, which made "BICKIRON persists" depend on a device that exists only inside QEMU.
   `kernel/block.c` now owns those names, picks a driver at the first call, and prints the choice:
   `block: ahci, serial QM00005 sectors=16384`. virtio's exports became `virtio_*`; AHCI gained
   capacity, serial and the read/write entry points. The store itself was not touched - if a caller can
@@ -69,7 +91,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   chosen and requires the reported capacity to match the medium's real size.
 
 ### Added
-- **M30 - a polled AHCI driver, so BICKERN can write to a disk without the BIOS.** M24 established that
+- **M30 - a polled AHCI driver, so BICKIRON can write to a disk without the BIOS.** M24 established that
   this firmware never returns from `AH=43h` (extended write) and that removing `sti` did not change it.
   The answer is not to fix the BIOS but to stop asking it: the controller is memory-mapped and the
   commands are ours. `kernel/ahci.c` finds the controller by PCI class, brings up the first port with a

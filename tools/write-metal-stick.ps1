@@ -16,11 +16,11 @@ $expect = '1a2e17a21de07912ac7fda46c8d78c82695a022638071b01b568375db62a3222'
 
 # Two ways to run this:
 #   double-click the .bat  -> typed confirmation, window stays open
-#   BICKERN_CONFIRM=WRITE     -> unattended, for the assistant to drive it
+#   BICKIRON_CONFIRM=WRITE     -> unattended, for the assistant to drive it
 # The typed confirmation exists so a person cannot erase a disk by accident. The
 # environment variable exists so the write can be done without one, and both go
 # through exactly the same guards afterwards.
-$unattended = ($env:BICKERN_CONFIRM -eq 'WRITE')
+$unattended = ($env:BICKIRON_CONFIRM -eq 'WRITE')
 
 function Finish($code) {
     Write-Host ''
@@ -61,7 +61,7 @@ try {
     Write-Host "  This erases Disk $number. The 64 MiB image goes at byte 0, with a real partition table so this firmware will offer it."
     Write-Host '  This is the METAL build: AHCI only, writes only to serial WD-WCC2ENZX8CH1.'
     if ($unattended) {
-        Write-Host '  BICKERN_CONFIRM=WRITE: proceeding without a typed confirmation'
+        Write-Host '  BICKIRON_CONFIRM=WRITE: proceeding without a typed confirmation'
     } else {
         $answer = Read-Host 'Type WRITE to proceed'
         if ($answer -ne 'WRITE') { throw 'aborted by user - nothing was written' }

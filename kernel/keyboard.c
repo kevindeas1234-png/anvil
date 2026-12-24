@@ -1,7 +1,7 @@
 /* keyboard.c - the machine can hear a keyboard (M28).
  *
  * Why this and not INT 16h: the real-mode trampoline is unfinished (M24), and a
- * person who has just installed BICKERN should not have to wait for it. The 8042
+ * person who has just installed BICKIRON should not have to wait for it. The 8042
  * controller is already reachable - IRQ1's gate exists, the PIC is ours - so
  * input costs a scancode table, a ring buffer and one branch in irq_handler.
  *
@@ -11,7 +11,7 @@
  * and serial, merged by the shell), one consumer.
  *
  * A NOTE ON WHERE THIS SITS
- * Input is a human-interface facility, so it follows Decision 24: an BICKERN with no
+ * Input is a human-interface facility, so it follows Decision 24: an BICKIRON with no
  * keyboard attached must not behave differently in any way that matters. Nothing
  * blocks on the ring, nothing requires a key, and `evt id=input.key` is only
  * emitted for a key that actually arrived - a headless boot records no input at
@@ -118,7 +118,7 @@ void kbd_isr(void)
 
     /* NO RECORD IS EMITTED HERE, and that is a fix rather than an omission. The
      * first version recorded every key from this handler, which runs in the
-     * middle of whatever the shell is printing: the record landed after "bickern> "
+     * middle of whatever the shell is printing: the record landed after "bickiron> "
      * or after an echoed character, producing lines like "hevt id=input.key ...".
      * A record whose own line is broken cannot be checksummed on the host, so it
      * silently vanished from verification - the worst kind of evidence. What is

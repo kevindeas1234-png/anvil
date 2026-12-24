@@ -1,4 +1,4 @@
-# M30 — a disk BICKERN can write to without the BIOS
+# M30 — a disk BICKIRON can write to without the BIOS
 
 **Status:** built and passing on two hosts.
 **Depends on:** M20 (event records), the PCI scan virtio already did.
@@ -78,7 +78,7 @@ reasoning about intent. All five are rows in `SYMPTOMS.md`.
 
 ## The block layer, and why the store now uses AHCI
 
-`store.c` called `blk_*` functions that lived inside `virtio.c`. That meant "BICKERN persists" was welded
+`store.c` called `blk_*` functions that lived inside `virtio.c`. That meant "BICKIRON persists" was welded
 to a device that only exists inside QEMU: on metal there was nothing to call. `kernel/block.c` now owns
 those names and chooses a driver once, at the first call, printing what it chose:
 
@@ -133,7 +133,7 @@ pass. That is what the metal image is trusted on.
 
 ### The disk is the channel
 
-The node has no serial port that works and no framebuffer driver yet, so BICKERN cannot tell anyone what
+The node has no serial port that works and no framebuffer driver yet, so BICKIRON cannot tell anyone what
 it did by talking. It can tell us by **writing**, and Linux - booted afterwards, over SSH - can read
 those sectors and check them with `tools/rawstore_check.py`, which was written before the kernel and
 defines the format independently.
@@ -142,7 +142,7 @@ defines the format independently.
 disk, and reports a negative honestly. Its baseline, taken before any metal boot:
 
 ```
-NO: no BICKERNRS1 magic. Either BICKERN never wrote here, or it never ran.
+NO: no BICKERNRS1 magic. Either BICKIRON never wrote here, or it never ran.
 store: superblock count=1229146438 fnv=0x54204c41 INVALID
 ```
 
@@ -150,7 +150,7 @@ A verifier that cannot report a negative proves nothing; this one does, on deman
 
 ## It works on metal
 
-On 2026-12-23, on a Gigabyte A520I AC with a WD5000AAKX on port 1, BICKERN booted from a USB stick,
+On 2026-12-23, on a Gigabyte A520I AC with a WD5000AAKX on port 1, BICKIRON booted from a USB stick,
 found the controller, identified the drive, and wrote its record store to it - no BIOS calls and no
 Linux in the path. The machine was then powered off, booted back into Linux, and the disk was read by
 `tools/rawstore_check.py`, which was written before the kernel:

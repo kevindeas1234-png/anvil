@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Capture the BICKERN VGA text console as PNG frames.
+"""Capture the BICKIRON VGA text console as PNG frames.
 
 The kernel writes to COM1 for the test harness and to 0xB8000 for humans. This
 drives QEMU's monitor, asks it for a screendump every so often, and converts the
@@ -7,7 +7,7 @@ PPM dumps to PNG with zlib so the frames are small enough to mail.
 
     py D:\\AOS\\tools\\capture_boot.py [frames] [interval_seconds] [outdir]
 
-Defaults: 60 frames, 0.10 s apart, D:\\BICKERN_capture\\frames
+Defaults: 60 frames, 0.10 s apart, D:\\BICKIRON_capture\\frames
 
 Nothing here touches the kernel image: it boots the same floppy with -snapshot,
 so every write is discarded when the VM quits. No NIC, same as the test harness.
@@ -26,7 +26,7 @@ ROOT = r"D:\OS"
 
 FRAMES   = int(sys.argv[1]) if len(sys.argv) > 1 else 200
 INTERVAL = float(sys.argv[2]) if len(sys.argv) > 2 else 0.06
-OUTDIR   = sys.argv[3] if len(sys.argv) > 3 else r"D:\BICKERN_capture\frames"
+OUTDIR   = sys.argv[3] if len(sys.argv) > 3 else r"D:\BICKIRON_capture\frames"
 
 PROMPT = b"(qemu) "
 

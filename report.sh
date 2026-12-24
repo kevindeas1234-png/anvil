@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the BICKERN test on THIS machine and print a block ready to paste back.
+# Run the BICKIRON test on THIS machine and print a block ready to paste back.
 #
 #   ./report.sh          build, boot, verify, summarise
 #

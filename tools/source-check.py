@@ -1,13 +1,13 @@
-"""source-check.py - does the node hold the same BICKERN source this PC does?
+"""source-check.py - does the node hold the same BICKIRON source this PC does?
 
     py tools\\source-check.py            report differences, change nothing
     py tools\\source-check.py --sync     copy this PC's copy over the node's
 
 WHY THIS EXISTS, AND WHAT IT COST
 
-node-0001 holds a copy of the BICKERN tree at /home/striker/work/OS, which the agent reads
-and which `bickern-brief` quotes facts from. Two copies of the truth is a standing bug, and
-it collected its debt on 2026-12-23: the README on the node still said BICKERN boots from a
+node-0001 holds a copy of the BICKIRON tree at /home/striker/work/OS, which the agent reads
+and which `bickiron-brief` quotes facts from. Two copies of the truth is a standing bug, and
+it collected its debt on 2026-12-23: the README on the node still said BICKIRON boots from a
 floppy image, hours after it started booting from a partitioned disk too. The brief quoted
 the stale line, the model answered "No" to a question whose answer was now "Yes", and it
 was marked wrong for reading the record accurately.
@@ -166,7 +166,7 @@ def main(argv):
             return 2
         # Line endings matter on the far side and not on this one. A Windows working tree
         # has CRLF, and a shell script synced with CRLF fails on Linux with
-        # "set: Illegal option -" - which is how the agent's BICKERN test broke on
+        # "set: Illegal option -" - which is how the agent's BICKIRON test broke on
         # 2026-12-23, hours before the night shift that would have depended on it. So the
         # copy on the node is normalised to LF as part of the sync, deliberately and
         # visibly, rather than left as whatever the local disk happened to hold.

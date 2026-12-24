@@ -32,7 +32,7 @@ MAX_PAYLOAD = REC_SIZE - HEADER       # 2016
 CAPACITY = (TOTAL_SECTORS - DATA_START) // REC_SECTORS   # 4088
 
 # The host's independent model of the on-disk format. It must name the FORMAT, not the
-# project: this constant was "ANVILRS1", and the rename to BICKERN carried it along to
+# project: this constant was "ANVILRS1", and the rename to BICKIRON carried it along to
 # "BICKERNRS1", which is how the format change was caught - this model disagreed with the
 # kernel and the superblock and region expectations failed together. A magic is a version.
 SB_MAGIC = b"AOSRS001"

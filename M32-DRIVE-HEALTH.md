@@ -8,7 +8,7 @@
 
 A disk fails in two ways. The slow way announces itself weeks in advance — sectors stop being
 readable, the drive remaps them, the count climbs. The fast way has no warning at all: a controller
-dies, a head touches a platter, and the machine is gone mid-write. BICKERN can do nothing about the
+dies, a head touches a platter, and the machine is gone mid-write. BICKIRON can do nothing about the
 second. What it can do about the first is *notice*, and say so early enough for a human or an agent
 to move data while moving is still possible.
 
@@ -42,7 +42,7 @@ disk.sample seq=41 serial=Z6ENHZC2 role=ANVIL-DATA at=2026-12-22T15:10:00Z
 Anything the reader cannot verify is reported as unverifiable rather than believed. **Absence is an
 error, never a blank** — the same rule as `verify.py` and the M29 journal.
 
-What this buys, with no new driver: BICKERN can answer "how has this machine's storage behaved?" — a
+What this buys, with no new driver: BICKIRON can answer "how has this machine's storage behaved?" — a
 question that today only the operating system underneath it can answer.
 
 ## Phase B — take the samples from the metal (M30)
@@ -91,7 +91,7 @@ Rules that follow:
 An alert is an event with a fixed shape, so that nothing downstream has to interpret prose:
 
 ```
-disk.alert seq=47 serial=W3T3PKP0 role=BICKERN-SCRATCH severity=watch
+disk.alert seq=47 serial=W3T3PKP0 role=BICKIRON-SCRATCH severity=watch
   reason=attr5_growth attr5=32280 delta=+14 window=36h
   advice="expected on this disk: it is the declared sacrificial target"
 ```

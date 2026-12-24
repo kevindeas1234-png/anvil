@@ -26,8 +26,8 @@ panic: recent output
   | tick 10
   | AOS TICK TEST COMPLETE
   |
-  | BICKERN shell ready. type 'help'
-  | bickern>
+  | BICKIRON shell ready. type 'help'
+  | bickiron>
   | fault test: raising #UD
   | fault test: mode=general protection
   | exception 0x0000000d eip=0x00013688 err=0x00000028 handled

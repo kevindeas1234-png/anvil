@@ -1,4 +1,4 @@
-; BICKERN - kernel entry: 16-bit trampoline, then 32-bit C.
+; BICKIRON - kernel entry: 16-bit trampoline, then 32-bit C.
 ;
 ; Runs at 0x10000 in real mode (stage 1 jumps here before any protected-mode
 ; switch). It collects the E820 memory map, writes the boot_info block, loads
