@@ -42,6 +42,11 @@ asserted by `verify.py` on fields, with unknown ids, `seq` gaps and bad checksum
 **Spec:** `M20-AGENT-INTERFACE.md`.
 
 ### [ ] M34 — the pritchel hole: the interface between kernel and human interface
+**Spec now written, and it contains a fork the owner has to choose:** .
+Route **C** (document the records as the interface, run nothing on the machine) is nearly free and
+matches ; Route **A** (loader + ABI) is the real answer and costs three milestones;
+Route **B** (load the interface from the medium) is the shortcut that puts interface code in the boot
+path. Recommended: C now, A next, B never.
 The narrow, documented fitting point - "put these characters at this cell", "give me a key" -
 that the **Pritchel** add-on (decision 22) uses without linking into the kernel image (decision 21).
 Called the pritchel hole because that is what it is: the small hole in the anvil that a tool fits
